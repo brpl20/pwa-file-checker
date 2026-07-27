@@ -1,7 +1,26 @@
 import cv2
 import numpy as np
 
-from src.utils.scanify.pipeline import process
+from src.utils.scanify.pipeline import _aparar_franja, process
+
+
+def test_apara_franja_so_do_lado_que_tem_fundo():
+    """Na foto real sobrava 3.2% de bancada na esquerda e nada na direita,
+    onde havia texto encostado na borda."""
+    img = np.full((800, 500, 3), 240, dtype=np.uint8)
+    img[:, :22] = 25                      # franja de bancada so na esquerda
+    img[300:340, -12:] = 30               # texto encostado na borda direita
+    out = _aparar_franja(img)
+    assert out.shape[1] == 500 - 22       # tirou a franja
+    assert (out[300:340, -12:] < 100).all()   # e preservou o texto da direita
+
+
+def test_apara_franja_nao_come_conteudo_denso():
+    """Uma faixa de codigo de barras e escura, mas nao e franja de fundo."""
+    img = np.full((800, 500, 3), 240, dtype=np.uint8)
+    for x in range(0, 500, 8):
+        img[100:160, x:x + 4] = 0
+    assert _aparar_franja(img).shape == img.shape
 
 
 def _foto_de_documento(tmp_path, nome="doc.jpg"):

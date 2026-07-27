@@ -18,6 +18,17 @@ from .geometry import recover_aspect_ratio
 LIMIAR_ALTO = 0.75
 LIMIAR_MEDIO = 0.45
 LARGURA_MINIMA = 600
+# Quanto, no maximo, cada lado pode ser aparado para tirar franja de fundo.
+MAX_APARA_FRAC = 0.05
+# Fracao da linha que precisa ser escura para ela contar como franja. Alto de
+# proposito: so remove faixa de fundo praticamente solida.
+#
+# Um criterio relativo (aparar enquanto a borda for mais escura que o miolo)
+# foi testado e REJEITADO na foto real do boleto: removia a franja da esquerda
+# mas comia conteudo na direita, onde ha texto encostado na borda do papel --
+# "0800-200-0115" virava "0800-200-011" e "44,0" virava "44,". Perder digito
+# que vai para o PROJUDI e pior que deixar uma faixa escura cosmetica.
+FRACAO_ESCURA = 0.85
 
 
 def _encolher(quad, frac=0.005):
@@ -44,6 +55,39 @@ def _corrigir_perspectiva(img, quad):
                     [out_w - 1, out_h - 1], [0, out_h - 1]], dtype="float32")
     M = cv2.getPerspectiveTransform(quad.astype("float32"), dst)
     return cv2.warpPerspective(img, M, (out_w, out_h), flags=cv2.INTER_CUBIC)
+
+
+def _aparar_franja(img):
+    """Apara a franja de fundo escuro que sobra quando o quad passa do papel.
+
+    Cada lado e tratado separadamente, de proposito: na foto real do boleto
+    sobrava 3.2% de bancada na esquerda e nada na direita, onde havia texto
+    encostado na borda. Um recuo simetrico consertaria a esquerda cortando a
+    direita.
+    """
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    escuro = gray < 0.5 * float(np.percentile(gray, 90))
+    h, w = gray.shape
+
+    por_linha = escuro.mean(axis=1)
+    por_coluna = escuro.mean(axis=0)
+
+    def avanca(perfil, maximo):
+        n = 0
+        for valor in perfil:
+            if n >= maximo or valor < FRACAO_ESCURA:
+                break
+            n += 1
+        return n
+
+    topo = avanca(por_linha, int(h * MAX_APARA_FRAC))
+    base = avanca(por_linha[::-1], int(h * MAX_APARA_FRAC))
+    esq = avanca(por_coluna, int(w * MAX_APARA_FRAC))
+    dir_ = avanca(por_coluna[::-1], int(w * MAX_APARA_FRAC))
+
+    if h - topo - base < 50 or w - esq - dir_ < 50:
+        return img
+    return img[topo:h - base, esq:w - dir_]
 
 
 def _angulo_de_inclinacao(quad):
@@ -82,9 +126,12 @@ def process(caminho, dir_saida, revisor=None) -> dict:
         quad, confianca = None, 0.0
 
     if quad is not None and confianca >= LIMIAR_ALTO:
-        nivel, base, borda = "alto", _corrigir_perspectiva(img, quad), 0
+        nivel = "alto"
+        base = _aparar_franja(_corrigir_perspectiva(img, quad))
+        borda = 0
     elif quad is not None and confianca >= LIMIAR_MEDIO:
-        nivel, base = "medio", _endireitar_e_cortar(img, quad)
+        nivel = "medio"
+        base = _aparar_franja(_endireitar_e_cortar(img, quad))
         borda = max(4, base.shape[0] // 200)
     else:
         nivel, base = "baixo", img

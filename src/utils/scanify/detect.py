@@ -16,6 +16,8 @@ PESOS = {"angulos": 0.35, "borda": 0.30, "preenchimento": 0.20, "area": 0.15}
 # Papel e mais claro que mesa, pano ou madeira em praticamente toda foto real.
 # Sem isso, ruido puro produz um quad de nota alta com bordas fortes em tudo.
 CONTRASTE_MINIMO = 6.0
+# Tolerancias do approxPolyDP, como fracao do perimetro.
+EPSILONS = (0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08)
 
 
 def _reduzir(img):
@@ -38,9 +40,22 @@ def _quads_da_mascara(mask):
         if cv2.contourArea(c) < 100:
             continue
         peri = cv2.arcLength(c, True)
-        aprox = cv2.approxPolyDP(c, 0.02 * peri, True)
-        if len(aprox) == 4:
-            saida.append((order_points(aprox.reshape(4, 2)), c))
+        vistos = set()
+        # Varredura de epsilon, sobre o contorno e sobre o casco convexo. Um
+        # epsilon fixo e arbitrario: na foto real do boleto, 0.02 devolvia um
+        # poligono de 8 vertices e a deteccao caía no minAreaRect, que
+        # extrapolava a moldura. Com 0.04 sai o quadrilatero correto.
+        for base in (c, cv2.convexHull(c)):
+            for eps in EPSILONS:
+                aprox = cv2.approxPolyDP(base, eps * peri, True)
+                if len(aprox) != 4:
+                    continue
+                q = order_points(aprox.reshape(4, 2))
+                chave = tuple((q.ravel() / 4.0).astype(int))
+                if chave in vistos:
+                    continue
+                vistos.add(chave)
+                saida.append((q, c))
         # minAreaRect sempre entra como alternativa: cobre contorno recortado.
         saida.append((order_points(cv2.boxPoints(cv2.minAreaRect(c))), c))
     return saida
