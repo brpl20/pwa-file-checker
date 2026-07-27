@@ -17,6 +17,30 @@ Script para verificar a integridade e organização das pastas de clientes.
 .venv/bin/python run.py
 ```
 
+## Scanify — foto de documento com cara de escaneado
+
+Recorta, endireita e limpa fotos de documentos (boleto, A4, RG/CNH) para
+anexar no PROJUDI. A proporção é recuperada da própria foto, não assumida.
+
+```bash
+.venv/bin/python scanify.py <dir_saida> <foto> [<foto> ...] [--no-review]
+```
+
+O resultado sai com um nível de confiança:
+
+| Nível | O que foi feito |
+|---|---|
+| `alto` | perspectiva corrigida com a proporção real do documento |
+| `medio` | apenas endireitado e cortado na caixa envolvente |
+| `baixo` | sem recorte, só limpeza — **confira esse à mão** |
+
+Com a revisão ligada (padrão), o Claude classifica cada saída em
+`ok` / `suspeito` / `ruim` e o veredito vai para `relatorio.json` no
+diretório de saída.
+
+> **LGPD:** a revisão envia a IMAGEM do documento para o OpenRouter. Use
+> `--no-review` para processar sem enviar nada a terceiros.
+
 ### Automatizada (Cron)
 O script `cron_runner.py` executa todas as verificações, gera um JSON estruturado e envia para o webhook do N8N.
 
