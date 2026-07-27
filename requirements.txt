@@ -7,3 +7,5 @@ flake8==6.0.0
 boto3==1.28.38
 requests>=2.31.0
 faster-whisper>=1.0.3
+opencv-python-headless>=4.9
+numpy>=1.26
