@@ -6,7 +6,10 @@ import numpy as np
 # Tolerancia para o canto sair da moldura, como fracao do lado da imagem.
 MARGEM_FRAC = 0.02
 AREA_MIN_FRAC = 0.15
-AREA_MAX_FRAC = 0.99
+# Teto proposital abaixo de 1.0: um quad que ocupa quase o quadro inteiro nao e
+# deteccao, e ausencia de fundo para recortar. Nesse caso o nivel "baixo" (so
+# limpar) e a resposta correta, nao um recorte inventado.
+AREA_MAX_FRAC = 0.92
 
 
 def order_points(pts) -> np.ndarray:
