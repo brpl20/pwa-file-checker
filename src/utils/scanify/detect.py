@@ -85,12 +85,24 @@ def _nota_angulos(q):
 
 
 def _nota_borda(q, grad):
-    mask = np.zeros(grad.shape, np.uint8)
-    cv2.polylines(mask, [q.astype(np.int32)], True, 255, 3)
-    vals = grad[mask > 0]
-    if vals.size == 0:
-        return 0.0
-    return float(np.clip(vals.mean() / 64.0, 0.0, 1.0))
+    """Suporte de borda do LADO MAIS FRACO, nao da media dos quatro.
+
+    A media esconde o defeito que mais importa: um quad que acerta tres lados
+    e deixa o quarto flutuando no fundo vazio pontua igual a um quad perfeito.
+    Medido no caso de teste, o quad certo e o errado davam media 1.00 os dois,
+    enquanto o minimo os separava em 1.00 contra 0.22. E a mesma assinatura do
+    bug original, onde um unico canto saiu 180px fora do papel.
+    """
+    piores = []
+    for i in range(4):
+        mask = np.zeros(grad.shape, np.uint8)
+        a = tuple(int(v) for v in q[i])
+        b = tuple(int(v) for v in q[(i + 1) % 4])
+        cv2.line(mask, a, b, 255, 3)
+        vals = grad[mask > 0]
+        piores.append(0.0 if vals.size == 0
+                      else float(np.clip(vals.mean() / 64.0, 0.0, 1.0)))
+    return min(piores)
 
 
 def _nota_preenchimento(q, contorno):
