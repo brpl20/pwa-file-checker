@@ -21,5 +21,10 @@ try:
     main()
 except KeyboardInterrupt:
     print("\n\nOperation interrupted by user")
+except FileNotFoundError as e:
+    # Configuracao incompleta: mensagem limpa, sem traceback, e codigo != 0.
+    print(f"\nErro de configuracao:\n{e}")
+    raise SystemExit(1)
 except Exception as e:
     print(f"\nError: {str(e)}")
+    raise SystemExit(1)

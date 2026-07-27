@@ -1,15 +1,21 @@
-# Created by venv; see https://docs.python.org/3/library/venv.html
-venv/
-.env
-bin/
-include/
-lib/
-.aider*
+# Ambientes virtuais
 .venv/
+venv/
+
+# Segredos e configuracao local
+.env
+
+# Resultados e logs gerados em execucao
 latest_results.json
-cron_runner.log
 audio_latest_results.json
+cron_runner.log
 audio_daily_runner.log
+*.log
+
+# Python
 __pycache__/
 *.pyc
-*.log
+.pytest_cache/
+
+# Ferramentas
+.aider*

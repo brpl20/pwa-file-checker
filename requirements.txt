@@ -1,9 +1,10 @@
 python-dotenv==1.0.0
-pathlib==1.0.1
-typing==3.7.4.3
 pytest==7.4.0
-black==23.3.0
-flake8==6.0.0
+# flake8 e black precisam ser >= as versoes que largaram ast.Str, removido no
+# Python 3.12. Com os pins antigos (flake8 6.0.0 / black 23.3.0) as duas
+# ferramentas quebravam com "module 'ast' has no attribute 'Str'".
+flake8>=7.1
+black>=25.1
 boto3==1.28.38
 requests>=2.31.0
 faster-whisper>=1.0.3

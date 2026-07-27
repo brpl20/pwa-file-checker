@@ -15,12 +15,12 @@ script_dir = Path(__file__).resolve().parent
 sys.path.insert(0, str(script_dir))
 os.chdir(script_dir)
 
-import requests
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 from src.utils.folder_checker import FolderChecker
 from src.utils.file_operations import FileOperations
-from src.config.settings import BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS
+from src.config.settings import (
+    BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
 
 N8N_WEBHOOK_URL = "https://n8n.srv921079.hstgr.cloud/webhook/b657fab8-c7ff-4a0c-90cc-0b49ce9a7411"
 
@@ -130,7 +130,11 @@ def post_to_webhook(data: dict) -> bool:
             logger.info(f"Webhook POST success: HTTP {status_code} - {body}")
             return True
         else:
-            logger.error(f"Webhook POST failed: HTTP {status_code}, curl exit {result.returncode}, body: {body}, stderr: {result.stderr}")
+            logger.error(
+                f"Webhook POST failed: HTTP {status_code}, "
+                f"curl exit {result.returncode}, body: {body}, "
+                f"stderr: {result.stderr}"
+            )
             return False
     except Exception as e:
         logger.error(f"Webhook POST failed: {e}")
@@ -139,6 +143,15 @@ def post_to_webhook(data: dict) -> bool:
 
 def main():
     logger.info("=== Cron runner started ===")
+
+    # run_checks() apaga pastas com shutil.rmtree. Com BASE_DIR errado isso
+    # apaga o lugar errado, entao a validacao vem antes de qualquer trabalho.
+    try:
+        validate_paths()
+    except FileNotFoundError as exc:
+        logger.error(str(exc))
+        print(f"Erro de configuracao:\n{exc}")
+        return 1
 
     results = run_checks()
     logger.info(f"Checks completed. Found {len(results['checks'])} check categories.")
@@ -156,7 +169,8 @@ def main():
         logger.error("Failed to post results to N8N.")
 
     logger.info("=== Cron runner finished ===")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

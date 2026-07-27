@@ -6,10 +6,14 @@ import os
 load_dotenv()
 
 # Base Directory
-BASE_DIR = Path(os.getenv(
-    'BASE_DIR',
-    '/Users/brpl20/Library/CloudStorage/OneDrive-Pessoal'
-))
+#
+# Sem default apontando para um caminho real: o valor anterior era a pasta
+# OneDrive de outra maquina, entao em qualquer outro computador o programa
+# reclamava de um caminho que o usuario nunca escolheu. Este placeholder nao
+# existe em lugar nenhum, o que faz validate_paths() dar uma mensagem clara.
+#
+# expanduser() para que BASE_DIR=~/OneDrive funcione no .env.
+BASE_DIR = Path(os.getenv('BASE_DIR', '/BASE_DIR-NAO-CONFIGURADA')).expanduser()
 
 # Model Directories
 ZMODELOS_DIR = BASE_DIR / 'AAA --- NAO CLIENTE' / 'ZMODELOS'
@@ -63,22 +67,31 @@ OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY', '')
 OPENROUTER_MODEL = os.getenv('OPENROUTER_MODEL', 'anthropic/claude-sonnet-4')
 OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1'
 
+
 # Validation
 def validate_paths():
-    """Validate that all required paths exist."""
-    required_paths = {
+    """Valida que os caminhos de trabalho existem.
+
+    Chamada pelos pontos de entrada que mexem em BASE_DIR -- NAO no import
+    deste modulo. Importar settings apenas para ler OPENROUTER_* (como o
+    scanify faz) nao deve disparar validacao de pastas do OneDrive.
+
+    Nao e so ruido: src/main.py roda shutil.rmtree(BASE_DIR / <pasta>) nas
+    pastas de AUTOREMOVE_DIRS. Com BASE_DIR errado apontando para um lugar
+    que existe, isso apaga pasta de verdade. Falhar cedo e barato.
+    """
+    obrigatorios = {
         'BASE_DIR': BASE_DIR,
         'ZMODELOS_DIR': ZMODELOS_DIR,
         'MODELOS_DIR': MODELOS_DIR,
-        'CONSULTAS_DIR': CONSULTAS_DIR
+        'CONSULTAS_DIR': CONSULTAS_DIR,
     }
-    
-    for name, path in required_paths.items():
-        if not path.exists():
-            raise FileNotFoundError(f"{name} does not exist at: {path}")
-
-# Run validation when settings are imported
-try:
-    validate_paths()
-except FileNotFoundError as e:
-    print(f"Path validation error: {e}")
+    faltando = [f"{nome}: {caminho}"
+                for nome, caminho in obrigatorios.items() if not caminho.exists()]
+    if faltando:
+        raise FileNotFoundError(
+            "Caminhos de trabalho nao encontrados:\n  "
+            + "\n  ".join(faltando)
+            + "\n\nDefina BASE_DIR no arquivo .env na raiz do projeto."
+              " Veja .env.example."
+        )

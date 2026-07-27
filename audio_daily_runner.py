@@ -29,6 +29,7 @@ from src.config.settings import (
     OPENROUTER_API_KEY,
     OPENROUTER_MODEL,
     WHISPER_MODEL,
+    validate_paths,
 )
 from src.utils.audio_transcriber import (
     find_audio_files,
@@ -38,7 +39,6 @@ from src.utils.audio_transcriber import (
 )
 from src.utils.audio_summarizer import (
     needs_report,
-    report_path_for,
     summarize_and_save,
 )
 
@@ -162,6 +162,14 @@ def post_to_webhook(data: dict) -> bool:
 
 def main():
     logger.info("=== Audio daily runner started ===")
+
+    try:
+        validate_paths()
+    except FileNotFoundError as exc:
+        logger.error(str(exc))
+        print(f"Erro de configuracao:\n{exc}")
+        return 1
+
     results = run()
 
     summary = {
@@ -183,7 +191,8 @@ def main():
         logger.warning("Failed to post results to N8N (continuing).")
 
     logger.info("=== Audio daily runner finished ===")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
