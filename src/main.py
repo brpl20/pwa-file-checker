@@ -13,12 +13,14 @@ if str(project_root) not in sys.path:
 try:
     from src.utils.folder_checker import FolderChecker
     from src.utils.file_operations import FileOperations
-    from src.config.settings import BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS
+    from src.config.settings import (
+        BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
 except ModuleNotFoundError:
     # If running from within src directory
     from utils.folder_checker import FolderChecker
     from utils.file_operations import FileOperations
-    from config.settings import BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS
+    from config.settings import (
+        BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
 
 # Custom formatter without INFO: __main__:
 class CustomFormatter(logging.Formatter):
@@ -36,6 +38,10 @@ logger.setLevel(logging.INFO)
 logging.getLogger().handlers = []
 
 def main():
+    # Antes de qualquer coisa: este script apaga pastas com shutil.rmtree
+    # logo abaixo. Com BASE_DIR errado isso apaga o lugar errado.
+    validate_paths()
+
     # Initialize our utility classes
     folder_checker = FolderChecker(BASE_DIR)
     file_ops = FileOperations(BASE_DIR)

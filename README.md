@@ -116,9 +116,19 @@ journalctl --user -u pwa-audio-transcriber.service -f
 
 ## Configuração geral
 
-- `.env` - Define `BASE_DIR` (diretório raiz dos arquivos), webhook, chaves de API
-- `src/config/settings.py` - Constantes e thresholds
+```bash
+cp .env.example .env   # e ajuste o BASE_DIR
+```
+
+- `.env` — define `BASE_DIR` (diretório raiz dos arquivos), webhook, chaves de API.
+  Aceita `~` para o home. Veja `.env.example` para a lista completa.
+- `src/config/settings.py` — constantes e thresholds
 - Webhook N8N configurado em `cron_runner.py`
+
+`run.py`, `cron_runner.py` e `audio_daily_runner.py` validam os caminhos antes
+de começar e param com mensagem clara se o `BASE_DIR` não existir — esses
+scripts apagam pastas com `rmtree`, então rodar com raiz errada é destrutivo.
+O `scanify.py` não depende do `BASE_DIR` e roda sem `.env`.
 
 ## ToDo
 
