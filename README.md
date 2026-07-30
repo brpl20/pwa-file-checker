@@ -114,6 +114,52 @@ journalctl --user -u pwa-audio-transcriber.service -f
 - **Áudio**: 100% local. Whisper roda no seu computador, áudio nunca sai.
 - **Texto da transcrição**: enviado à OpenRouter para gerar o resumo. Trate o modelo escolhido como você trataria um terceiro com acesso aos dados do cliente. Para conformidade total, use modelo com acordo DPA ou rode resumo localmente também (Ollama, futuramente).
 
+## IMAGE-FIXER (listener persistente de documentos)
+
+Observa `BASE_DIR/IMAGE-FIXER (0000)/<job>/`. Cada subpasta é um job
+independente: o usuário solta fotos/PDFs e um arquivo `PROMPT` (ou
+`prompt.txt`/`prompt.md`) dizendo o que fazer. Depois de 5 minutos sem
+nenhuma mudança naquele job, o pipeline roda:
+
+1. Fotos ganham efeito de scanner (`scanify`), gravado em
+   `.image-fixer-scans/` — original nunca é tocado.
+2. PDFs acima de 5MB são comprimidos via ghostscript; se não couber, são
+   divididos em partes.
+3. O `claude` CLI roda em modo headless, restrito à pasta do job, e executa
+   de fato o que o PROMPT pediu (renomear, ordenar, juntar).
+4. Um relatório é gravado em `_RELATORIO-IMAGE-FIXER.md` dentro do job (com o
+   resumo do que o agente relatou) e o mesmo resumo é postado no webhook N8N
+   dos outros runners.
+
+Processo persistente (não é cron) — roda como serviço systemd sempre de pé.
+
+Detalhes que importam ao operar:
+
+- **Ao subir, o daemon varre as pastas existentes** e processa na hora quem tem
+  novidade — job largado durante um reboot ou `restart` não gera evento de
+  inotify e ficaria parado para sempre.
+- **Os arquivos que o próprio pipeline gera não contam como entrada**:
+  `.image-fixer-state.json`, `_RELATORIO-IMAGE-FIXER.md`, `.image-fixer-scans/`,
+  `<nome>-comprimido.pdf` e `<nome>-parteN-de-M.pdf`. Sem isso cada rodada
+  recomprimiria a saída da anterior (`doc-comprimido-comprimido.pdf`...).
+- **Um job só é processado uma vez por vez**: disparo novo enquanto o agente
+  ainda roda naquela pasta é ignorado (fica registrado no log).
+- **Job que falha também é marcado como processado** — melhor uma falha visível
+  no relatório/webhook do que um laço reprocessando a noite toda. Depois de
+  corrigir a causa, toque em qualquer arquivo da pasta para reenfileirar o job.
+
+### Comandos úteis
+
+```bash
+# Rodar manualmente em primeiro plano (Ctrl+C para parar)
+.venv/bin/python image_fixer_daemon.py
+
+# Serviço
+systemctl --user status pwa-image-fixer.service
+systemctl --user restart pwa-image-fixer.service
+tail -f image_fixer_daemon.log
+```
+
 ## Configuração geral
 
 ```bash
