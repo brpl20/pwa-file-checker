@@ -42,6 +42,10 @@ AUTOREMOVE_DIRS = [
     'Anexos',
     'Documentos',
     'Arquivos de Microsoft Copilot Chat',
+    'Attachments',
+    'Documents',
+    'Desktop',
+    'Pictures',
 ]
 
 # Thresholds
