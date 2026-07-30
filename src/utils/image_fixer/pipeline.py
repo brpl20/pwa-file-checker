@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -100,6 +101,7 @@ def _post_webhook(report: dict) -> bool:
              '-d', f'@{tmp_path}', '--max-time', '30', N8N_WEBHOOK_URL],
             capture_output=True, text=True, timeout=35,
         )
+        os.unlink(tmp_path)
         status_code = result.stdout[-3:] if len(result.stdout) >= 3 else '000'
         if result.returncode == 0 and status_code.startswith('2'):
             logger.info(f"Webhook POST ok: HTTP {status_code}")

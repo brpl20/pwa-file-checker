@@ -1,3 +1,4 @@
+import os
 import subprocess as sp
 
 from src.config.settings import IMAGE_FIXER_REPORT_FILE
@@ -106,3 +107,20 @@ def test_post_webhook_retorna_false_em_erro(monkeypatch):
         {"job": "x", "status": "ok", "scan_results": [], "pdf_results": [],
          "agent_result": {"sucesso": True}})
     assert ok is False
+
+
+def test_post_webhook_apaga_arquivo_temporario(monkeypatch):
+    caminhos_tmp = []
+
+    def fake_run(cmd, **kwargs):
+        tmp_path = cmd[cmd.index("-d") + 1].removeprefix("@")
+        caminhos_tmp.append(tmp_path)
+        return sp.CompletedProcess(cmd, 0, stdout="corpo200", stderr="")
+
+    monkeypatch.setattr(pipeline.subprocess, "run", fake_run)
+    pipeline._post_webhook(
+        {"job": "x", "status": "ok", "scan_results": [], "pdf_results": [],
+         "agent_result": {"sucesso": True}})
+
+    assert len(caminhos_tmp) == 1
+    assert not os.path.exists(caminhos_tmp[0])
