@@ -67,3 +67,22 @@ def test_debounced_handler_reinicia_o_timer_a_cada_evento(monkeypatch, tmp_path)
 
     time.sleep(0.1)
     assert chamadas == [tmp_path / "job-x"]
+
+
+def test_debounced_handler_ignora_disparo_obsoleto_de_timer_substituido(monkeypatch, tmp_path):
+    """Se um timer mais novo ja assumiu o job no dict, um _fire() de um timer
+    antigo (que perdeu a corrida contra cancel(), ver comentario em _fire) nao
+    pode nem chamar on_ready nem remover a entrada do timer vigente."""
+    monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
+    monkeypatch.setattr(watcher, "_OWNED_NAMES", set())
+    chamadas = []
+
+    handler = watcher.DebouncedJobHandler(chamadas.append, debounce_seconds=10)
+    job_dir = tmp_path / "job-x"
+    timer_novo = object()  # representa um timer mais novo, ja no lugar do antigo
+    handler._timers[job_dir] = timer_novo
+
+    handler._fire(job_dir)  # chamado fora de uma thread Timer real: disparo obsoleto
+
+    assert chamadas == []
+    assert handler._timers[job_dir] is timer_novo

@@ -73,7 +73,16 @@ class DebouncedJobHandler(FileSystemEventHandler):
             timer.start()
 
     def _fire(self, job_dir: Path) -> None:
+        # threading.Timer.run() executa a funcao dentro da propria thread do
+        # Timer, entao current_thread() aqui e o Timer que acabou de disparar.
+        # Um novo evento pode ter chegado entre o Timer vencer o wait() e
+        # esta funcao conseguir o lock, substituindo a entrada do dict por um
+        # timer mais novo (reiniciando o debounce). So removemos/disparamos
+        # se ainda formos o timer vigente para este job; senao e um disparo
+        # obsoleto e quem deve notificar e o timer mais novo.
         with self._lock:
+            if self._timers.get(job_dir) is not threading.current_thread():
+                return
             self._timers.pop(job_dir, None)
         self._on_ready(job_dir)
 
