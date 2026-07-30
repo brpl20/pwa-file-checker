@@ -26,9 +26,13 @@ def split_pdf(pdf_path: Path) -> list[Path]:
 
     size = pdf_path.stat().st_size
     n_parts = min(total_pages, max(2, -(-size // _MAX_BYTES)))
-    pages_per_part = -(-total_pages // n_parts)
-    chunks = [reader.pages[i:i + pages_per_part]
-              for i in range(0, total_pages, pages_per_part)]
+    base, extra = divmod(total_pages, n_parts)
+    sizes = [base + 1] * extra + [base] * (n_parts - extra)
+    chunks = []
+    start = 0
+    for size_i in sizes:
+        chunks.append(reader.pages[start:start + size_i])
+        start += size_i
 
     partes = []
     for idx, chunk in enumerate(chunks, start=1):
