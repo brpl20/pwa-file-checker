@@ -64,3 +64,20 @@ def test_base_dir_padrao_nao_aponta_para_maquina_de_ninguem(monkeypatch):
         importlib.import_module("src.config.settings"))
     assert not settings.BASE_DIR.exists()
     assert "/Users/" not in str(settings.BASE_DIR)
+
+
+def test_image_fixer_dir_is_under_base_dir():
+    settings = importlib.reload(importlib.import_module("src.config.settings"))
+    assert settings.IMAGE_FIXER_DIR == settings.BASE_DIR / "IMAGE-FIXER (0000)"
+
+
+def test_image_fixer_prompt_matching_constants():
+    settings = importlib.reload(importlib.import_module("src.config.settings"))
+    assert "prompt" in settings.IMAGE_FIXER_PROMPT_STEMS
+    assert set(settings.IMAGE_FIXER_PROMPT_EXTS) == {"", ".txt", ".md"}
+
+
+def test_image_fixer_debounce_and_pdf_limit():
+    settings = importlib.reload(importlib.import_module("src.config.settings"))
+    assert settings.IMAGE_FIXER_DEBOUNCE_SECONDS == 300
+    assert settings.IMAGE_FIXER_PDF_MAX_MB == 5

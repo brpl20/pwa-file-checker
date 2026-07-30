@@ -44,6 +44,17 @@ AUTOREMOVE_DIRS = [
     'Arquivos de Microsoft Copilot Chat',
 ]
 
+# === IMAGE-FIXER (listener + pipeline) ===
+IMAGE_FIXER_DIR = BASE_DIR / 'IMAGE-FIXER (0000)'
+IMAGE_FIXER_DEBOUNCE_SECONDS = int(os.getenv('IMAGE_FIXER_DEBOUNCE_SECONDS', '300'))
+IMAGE_FIXER_PDF_MAX_MB = 5
+IMAGE_FIXER_PROMPT_STEMS = ['prompt']
+IMAGE_FIXER_PROMPT_EXTS = ['', '.txt', '.md']
+IMAGE_FIXER_STATE_FILE = '.image-fixer-state.json'
+IMAGE_FIXER_REPORT_FILE = '_RELATORIO-IMAGE-FIXER.md'
+IMAGE_FIXER_SCANS_DIR = '.image-fixer-scans'
+IMAGE_FIXER_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.webp']
+
 # Thresholds
 INACTIVE_DAYS_THRESHOLD = 730  # 2 years
 SIZE_THRESHOLD_MB = 1000  # Flag folders larger than 1GB
