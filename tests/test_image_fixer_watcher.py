@@ -1,6 +1,9 @@
 import threading
 import time
 
+import pytest
+
+from src.config.settings import IMAGE_FIXER_SCANS_DIR, IMAGE_FIXER_STATE_FILE
 from src.utils.image_fixer import watcher
 
 
@@ -17,28 +20,38 @@ def test_job_root_for_none_fora_da_base(monkeypatch, tmp_path):
 
 def test_job_root_for_none_para_nome_de_topo_proprio_do_pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
-    monkeypatch.setattr(watcher, "_OWNED_NAMES", {".image-fixer-scans"})
-    evento = str(tmp_path / ".image-fixer-scans" / "foto.jpg")
+    evento = str(tmp_path / IMAGE_FIXER_SCANS_DIR / "foto.jpg")
     assert watcher.job_root_for(evento) is None
 
 
 def test_is_owned_path_true_para_arquivo_de_estado(monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
-    monkeypatch.setattr(watcher, "_OWNED_NAMES", {".image-fixer-state.json"})
-    evento = str(tmp_path / "job-x" / ".image-fixer-state.json")
+    evento = str(tmp_path / "job-x" / IMAGE_FIXER_STATE_FILE)
     assert watcher.is_owned_path(evento) is True
 
 
 def test_is_owned_path_false_para_arquivo_normal(monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
-    monkeypatch.setattr(watcher, "_OWNED_NAMES", {".image-fixer-state.json"})
     evento = str(tmp_path / "job-x" / "foto.jpg")
     assert watcher.is_owned_path(evento) is False
 
 
+@pytest.mark.parametrize(
+    "nome", ["contrato-comprimido.pdf", "contrato-comprimido-parte2-de-5.pdf"])
+def test_is_owned_path_true_para_pdf_gerado_pelo_pipeline(monkeypatch, tmp_path, nome):
+    """O debounce nao pode se rearmar com os PDFs que o proprio pipeline grava:
+    era isso que fazia o job acordar sozinho ciclo apos ciclo."""
+    monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
+    assert watcher.is_owned_path(str(tmp_path / "job-x" / nome)) is True
+
+
+def test_is_owned_path_false_para_pdf_de_entrada(monkeypatch, tmp_path):
+    monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
+    assert watcher.is_owned_path(str(tmp_path / "job-x" / "contrato.pdf")) is False
+
+
 def test_debounced_handler_dispara_apos_periodo_de_silencio(monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
-    monkeypatch.setattr(watcher, "_OWNED_NAMES", set())
     chamado = threading.Event()
     jobs_recebidos = []
 
@@ -55,7 +68,6 @@ def test_debounced_handler_dispara_apos_periodo_de_silencio(monkeypatch, tmp_pat
 
 def test_debounced_handler_reinicia_o_timer_a_cada_evento(monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
-    monkeypatch.setattr(watcher, "_OWNED_NAMES", set())
     chamadas = []
 
     handler = watcher.DebouncedJobHandler(chamadas.append, debounce_seconds=0.1)
@@ -74,7 +86,6 @@ def test_debounced_handler_ignora_disparo_obsoleto_de_timer_substituido(monkeypa
     antigo (que perdeu a corrida contra cancel(), ver comentario em _fire) nao
     pode nem chamar on_ready nem remover a entrada do timer vigente."""
     monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
-    monkeypatch.setattr(watcher, "_OWNED_NAMES", set())
     chamadas = []
 
     handler = watcher.DebouncedJobHandler(chamadas.append, debounce_seconds=10)

@@ -1,7 +1,49 @@
 import json
 import time
 
+import pytest
+
 from src.utils.image_fixer import state
+
+
+@pytest.mark.parametrize("nome", [
+    state.IMAGE_FIXER_STATE_FILE,
+    state.IMAGE_FIXER_REPORT_FILE,
+    state.IMAGE_FIXER_SCANS_DIR,
+    "contrato-comprimido.pdf",
+    "contrato-parte1-de-3.pdf",
+    "contrato-comprimido-parte12-de-40.pdf",
+    "CONTRATO-COMPRIMIDO.PDF",
+])
+def test_is_generated_name_reconhece_saidas_do_pipeline(nome):
+    assert state.is_generated_name(nome) is True
+
+
+@pytest.mark.parametrize("nome", [
+    "contrato.pdf", "foto.jpg", "PROMPT.txt", "parte1-de-3.txt",
+    "comprimido.pdf", "contrato-comprimido.docx",
+])
+def test_is_generated_name_nao_pega_arquivo_de_entrada(nome):
+    assert state.is_generated_name(nome) is False
+
+
+def test_source_files_ignora_pdfs_gerados_pelo_pipeline(tmp_path):
+    """Se a saida de PDF contasse como entrada, o mtime dela mesma manteria o
+    job elegivel e cada ciclo recomprimiria a rodada anterior."""
+    (tmp_path / "contrato.pdf").write_bytes(b"x")
+    (tmp_path / "contrato-comprimido.pdf").write_bytes(b"y")
+    (tmp_path / "contrato-comprimido-parte1-de-2.pdf").write_bytes(b"z")
+
+    assert [p.name for p in state.source_files(tmp_path)] == ["contrato.pdf"]
+
+
+def test_needs_processing_false_apos_marcar_mesmo_com_pdf_gerado_novo(tmp_path):
+    (tmp_path / "contrato.pdf").write_bytes(b"x")
+    state.mark_processed(tmp_path)
+    time.sleep(0.01)
+    (tmp_path / "contrato-comprimido.pdf").write_bytes(b"y")
+
+    assert state.needs_processing(tmp_path) is False
 
 
 def test_source_files_ignora_arquivos_do_proprio_pipeline(tmp_path):

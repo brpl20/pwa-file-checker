@@ -8,17 +8,10 @@ from pathlib import Path
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from src.config.settings import (
-    IMAGE_FIXER_DEBOUNCE_SECONDS,
-    IMAGE_FIXER_DIR,
-    IMAGE_FIXER_REPORT_FILE,
-    IMAGE_FIXER_SCANS_DIR,
-    IMAGE_FIXER_STATE_FILE,
-)
+from src.config.settings import IMAGE_FIXER_DEBOUNCE_SECONDS, IMAGE_FIXER_DIR
+from src.utils.image_fixer.state import is_generated_name, is_generated_path
 
 logger = logging.getLogger(__name__)
-
-_OWNED_NAMES = {IMAGE_FIXER_STATE_FILE, IMAGE_FIXER_REPORT_FILE, IMAGE_FIXER_SCANS_DIR}
 
 
 def job_root_for(event_path: str) -> Path | None:
@@ -32,19 +25,21 @@ def job_root_for(event_path: str) -> Path | None:
         return None
     if not rel.parts:
         return None
-    if rel.parts[0] in _OWNED_NAMES:
+    if is_generated_name(rel.parts[0]):
         return None
     return IMAGE_FIXER_DIR / rel.parts[0]
 
 
 def is_owned_path(event_path: str) -> bool:
-    """True se o evento veio de arquivo/pasta que o proprio pipeline gera."""
+    """True se o evento veio de arquivo/pasta que o proprio pipeline gera --
+    inclusive os PDFs de saida (-comprimido.pdf, -parteN-de-M.pdf). Sem isso o
+    debounce se reinicia a cada gravacao do proprio pipeline."""
     path = Path(event_path)
     try:
         rel = path.relative_to(IMAGE_FIXER_DIR)
     except ValueError:
         return False
-    return bool(_OWNED_NAMES & set(rel.parts))
+    return is_generated_path(rel.parts)
 
 
 class DebouncedJobHandler(FileSystemEventHandler):
