@@ -36,6 +36,48 @@ def build_instructions(job_dir: Path, prompt_text: str, preprocess_summary: str)
     )
 
 
+def payload_error(payload) -> str | None:
+    """Le o proprio veredito do `claude -p --output-format json`.
+
+    O payload real tem `is_error` (bool) e `subtype` ('success' quando a rodada
+    concluiu, 'error_max_turns'/'error_during_execution'... quando nao). Sair
+    com codigo 0 e JSON valido NAO significa que o agente fez o trabalho --
+    checado contra a saida real do CLI. Devolve None quando esta tudo certo,
+    ou uma mensagem de erro util."""
+    if not isinstance(payload, dict):
+        return None
+    subtype = payload.get('subtype')
+    if not payload.get('is_error') and subtype in (None, 'success'):
+        return None
+
+    detalhes = []
+    errors = payload.get('errors')
+    if isinstance(errors, (list, tuple)):
+        detalhes.extend(str(e) for e in errors if e)
+    elif errors:
+        detalhes.append(str(errors))
+    for chave in ('error', 'api_error_status', 'result'):
+        valor = payload.get(chave)
+        if isinstance(valor, str) and valor.strip():
+            detalhes.append(valor.strip())
+    rotulo = subtype or payload.get('terminal_reason') or 'is_error=true'
+    texto = '; '.join(dict.fromkeys(detalhes))
+    return f"{rotulo}: {texto}" if texto else str(rotulo)
+
+
+def result_summary(agent_result: dict) -> str:
+    """Resumo em texto que o agente devolveu (campo `result` do payload) --
+    e isso que um humano quer ler no relatorio do job."""
+    payload = agent_result.get('resultado')
+    if isinstance(payload, str):
+        return payload.strip()
+    if isinstance(payload, dict):
+        texto = payload.get('result')
+        if isinstance(texto, str):
+            return texto.strip()
+    return ''
+
+
 def run_agent(job_dir: Path, instructions: str) -> dict:
     """Roda `claude -p` restrito a job_dir. Ver nota de seguranca no plano de
     implementacao (Task 6) sobre --permission-mode bypassPermissions."""
@@ -55,14 +97,29 @@ def run_agent(job_dir: Path, instructions: str) -> dict:
         logger.error(f"claude -p estourou o timeout em {job_dir}")
         return {'sucesso': False, 'erro': 'timeout'}
 
-    if result.returncode != 0:
-        logger.error(f"claude -p falhou em {job_dir}: {result.stderr}")
-        return {'sucesso': False, 'erro': result.stderr}
-
     try:
         payload = json.loads(result.stdout)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, TypeError):
+        payload = None
+
+    if result.returncode != 0:
+        # Mesmo saindo != 0 o CLI costuma imprimir o JSON com o motivo; ele diz
+        # mais que o stderr (que vem vazio, p.ex., em error_max_turns).
+        erro = (payload_error(payload) or (result.stderr or '').strip()
+                or f"claude -p saiu com codigo {result.returncode}")
+        logger.error(f"claude -p falhou em {job_dir}: {erro}")
+        resposta = {'sucesso': False, 'erro': erro}
+        if payload is not None:
+            resposta['resultado'] = payload
+        return resposta
+
+    if payload is None:
         logger.error(f"claude -p devolveu saida nao-JSON em {job_dir}")
         return {'sucesso': False, 'erro': 'saida invalida', 'bruto': result.stdout}
+
+    erro = payload_error(payload)
+    if erro:
+        logger.error(f"claude -p terminou com erro em {job_dir}: {erro}")
+        return {'sucesso': False, 'erro': erro, 'resultado': payload}
 
     return {'sucesso': True, 'resultado': payload}

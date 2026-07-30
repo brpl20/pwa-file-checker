@@ -11,7 +11,12 @@ from pathlib import Path
 
 from src.config.settings import IMAGE_FIXER_PDF_MAX_MB, IMAGE_FIXER_REPORT_FILE
 from src.utils.image_fixer import state
-from src.utils.image_fixer.agent import build_instructions, find_prompt_file, run_agent
+from src.utils.image_fixer.agent import (
+    build_instructions,
+    find_prompt_file,
+    result_summary,
+    run_agent,
+)
 from src.utils.image_fixer.pdf_compress import compress_pdf
 from src.utils.image_fixer.pdf_split import split_pdf
 from src.utils.image_fixer.preprocess import scan_images
@@ -37,6 +42,26 @@ def _preprocess_summary(scan_results: list[dict], pdf_results: list[dict]) -> st
     return "\n".join(linhas) if linhas else "(nada precisou de pre-processamento)"
 
 
+def input_pdfs(job_dir: Path) -> list[Path]:
+    """PDFs que contam como entrada do job.
+
+    Exclui o que o proprio pipeline gerou (-comprimido.pdf, -parteN-de-M.pdf):
+    sem isso, uma segunda passada na pasta comprimiria a saida da passada
+    anterior e produziria doc-comprimido-comprimido.pdf a cada rodada."""
+    return [p for p in sorted(job_dir.glob('*.pdf'))
+            if not state.is_generated_name(p.name)]
+
+
+def _read_prompt(prompt_file: Path) -> str:
+    """PROMPT vindo de Windows/OneDrive costuma estar em cp1252, nao UTF-8 --
+    e um job inteiro nao pode morrer por causa de um acento."""
+    try:
+        return prompt_file.read_text(encoding='utf-8')
+    except UnicodeDecodeError:
+        logger.warning(f"{prompt_file.name}: nao e UTF-8, lendo como cp1252")
+        return prompt_file.read_text(encoding='cp1252', errors='replace')
+
+
 def process_job(job_dir: Path) -> dict:
     if not state.needs_processing(job_dir):
         logger.info(f"{job_dir.name}: nada novo, pulando")
@@ -47,45 +72,77 @@ def process_job(job_dir: Path) -> dict:
         logger.warning(f"{job_dir.name}: sem arquivo PROMPT, pulando")
         return {'job': job_dir.name, 'status': 'sem_prompt'}
 
-    scan_results = scan_images(job_dir)
-
-    pdf_results = []
-    for pdf_path in sorted(job_dir.glob('*.pdf')):
-        info = compress_pdf(pdf_path)
-        if info['saida'] and not info['comprimido']:
-            partes = split_pdf(Path(info['saida']))
-            info['partes'] = [str(p) for p in partes]
-        pdf_results.append(info)
-
-    prompt_text = prompt_file.read_text(encoding='utf-8')
-    summary = _preprocess_summary(scan_results, pdf_results)
-    instructions = build_instructions(job_dir, prompt_text, summary)
-    agent_result = run_agent(job_dir, instructions)
-
+    # Passadas as portas de saida acima, o job SEMPRE termina registrado (ver o
+    # finally): um job que quebra no meio nao pode ficar eternamente elegivel e
+    # ser reprocessado a cada ciclo do watcher -- isso multiplica arquivos e
+    # reinvoca o agente sozinho. A falha fica visivel no relatorio, no webhook e
+    # no log; mexer num arquivo da pasta depois do conserto re-enfileira o job.
     report = {
         'job': job_dir.name,
-        'status': 'ok' if agent_result['sucesso'] else 'erro_agente',
-        'scan_results': scan_results,
-        'pdf_results': pdf_results,
-        'agent_result': agent_result,
+        'status': 'erro_pipeline',
+        'scan_results': [],
+        'pdf_results': [],
+        'agent_result': {'sucesso': False,
+                         'erro': 'pipeline interrompido antes de chamar o agente'},
     }
-    _write_report(job_dir, report)
-    _post_webhook(report)
-    state.mark_processed(job_dir)
+    try:
+        report['scan_results'] = scan_images(job_dir)
+
+        for pdf_path in input_pdfs(job_dir):
+            info = compress_pdf(pdf_path)
+            if info['saida'] and not info['comprimido']:
+                partes = split_pdf(Path(info['saida']))
+                info['partes'] = [str(p) for p in partes]
+            report['pdf_results'].append(info)
+
+        prompt_text = _read_prompt(prompt_file)
+        summary = _preprocess_summary(report['scan_results'], report['pdf_results'])
+        instructions = build_instructions(job_dir, prompt_text, summary)
+        agent_result = run_agent(job_dir, instructions)
+        report['agent_result'] = agent_result
+        report['status'] = 'ok' if agent_result['sucesso'] else 'erro_agente'
+    except Exception as e:
+        logger.exception(f"{job_dir.name}: pipeline falhou antes de concluir")
+        report['status'] = 'erro_pipeline'
+        report['erro'] = f"{type(e).__name__}: {e}"
+    finally:
+        _finalizar(job_dir, report)
     return report
 
 
+def _finalizar(job_dir: Path, report: dict) -> None:
+    """Relatorio + webhook + estado, cada um isolado: uma falha aqui nao pode
+    impedir a marcacao do job (senao ele volta a rodar pra sempre)."""
+    for etapa, acao in (
+        ('gravar o relatorio', lambda: _write_report(job_dir, report)),
+        ('postar no webhook', lambda: _post_webhook(report)),
+        ('marcar o estado', lambda: state.mark_processed(job_dir)),
+    ):
+        try:
+            acao()
+        except Exception:
+            logger.exception(f"{job_dir.name}: falha ao {etapa}")
+
+
 def _write_report(job_dir: Path, report: dict) -> None:
+    agent_result = report.get('agent_result') or {}
     linhas = [f"# IMAGE-FIXER — {report['job']}", "", f"Status: {report['status']}", ""]
     for r in report['scan_results']:
         linhas.append(f"- imagem {Path(r['arquivo']).name}: nivel={r['nivel']}")
     for r in report['pdf_results']:
         extra = f", partes={len(r['partes'])}" if 'partes' in r else ""
         linhas.append(f"- pdf {Path(r['arquivo']).name}: comprimido={r['comprimido']}{extra}")
-    if report['agent_result']['sucesso']:
+    if report.get('erro'):
+        linhas.append(f"\nO pipeline falhou nesta rodada: {report['erro']}")
+        linhas.append("Corrija a causa e toque em algum arquivo da pasta para "
+                      "reprocessar o job.")
+    if agent_result.get('sucesso'):
         linhas.append("\nAgente concluiu com sucesso.")
     else:
-        linhas.append(f"\nAgente falhou: {report['agent_result'].get('erro')}")
+        linhas.append(f"\nAgente falhou: {agent_result.get('erro')}")
+    resumo = result_summary(agent_result)
+    if resumo:
+        linhas.extend(["", "## O que o agente relatou", "", resumo])
     (job_dir / IMAGE_FIXER_REPORT_FILE).write_text("\n".join(linhas), encoding='utf-8')
 
 
