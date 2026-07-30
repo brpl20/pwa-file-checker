@@ -50,8 +50,10 @@ def compress_pdf(pdf_path: Path, run_gs=_compress_at) -> dict:
     for dpi in _GS_LEVELS:
         try:
             run_gs(pdf_path, dst, dpi)
-        except subprocess.CalledProcessError as e:
-            logger.error(f"ghostscript falhou em {pdf_path.name} (dpi={dpi}): {e.stderr}")
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+            stderr = getattr(e, 'stderr', None)
+            error_msg = stderr.decode() if isinstance(stderr, bytes) else stderr
+            logger.error(f"ghostscript falhou em {pdf_path.name} (dpi={dpi}): {error_msg or str(e)}")
             continue
         final_mb = dst.stat().st_size / (1024 * 1024)
         if final_mb <= IMAGE_FIXER_PDF_MAX_MB:

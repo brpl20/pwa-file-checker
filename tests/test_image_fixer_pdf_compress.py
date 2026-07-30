@@ -75,3 +75,29 @@ def test_ghostscript_falhando_nao_derruba_o_pipeline(tmp_path):
     info = compress_pdf(pdf, run_gs=gs_fake)
 
     assert info["comprimido"] is False
+
+
+def test_ghostscript_timeout_nao_derruba_o_pipeline(tmp_path):
+    import subprocess
+
+    pdf = tmp_path / "grande.pdf"
+    pdf.write_bytes(b"0" * (IMAGE_FIXER_PDF_MAX_MB + 1) * _UM_MB)
+
+    def gs_fake(src, dst, dpi):
+        raise subprocess.TimeoutExpired("gs", 120)
+
+    info = compress_pdf(pdf, run_gs=gs_fake)
+
+    assert info["comprimido"] is False
+
+
+def test_ghostscript_nao_encontrado_nao_derruba_o_pipeline(tmp_path):
+    pdf = tmp_path / "grande.pdf"
+    pdf.write_bytes(b"0" * (IMAGE_FIXER_PDF_MAX_MB + 1) * _UM_MB)
+
+    def gs_fake(src, dst, dpi):
+        raise FileNotFoundError("gs not found")
+
+    info = compress_pdf(pdf, run_gs=gs_fake)
+
+    assert info["comprimido"] is False
