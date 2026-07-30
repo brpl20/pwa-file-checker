@@ -1,0 +1,99 @@
+"""Observer + debounce por job: so processa depois de N segundos sem novidade."""
+from __future__ import annotations
+
+import logging
+import threading
+from pathlib import Path
+
+from watchdog.events import FileSystemEventHandler
+from watchdog.observers import Observer
+
+from src.config.settings import (
+    IMAGE_FIXER_DEBOUNCE_SECONDS,
+    IMAGE_FIXER_DIR,
+    IMAGE_FIXER_REPORT_FILE,
+    IMAGE_FIXER_SCANS_DIR,
+    IMAGE_FIXER_STATE_FILE,
+)
+
+logger = logging.getLogger(__name__)
+
+_OWNED_NAMES = {IMAGE_FIXER_STATE_FILE, IMAGE_FIXER_REPORT_FILE, IMAGE_FIXER_SCANS_DIR}
+
+
+def job_root_for(event_path: str) -> Path | None:
+    """Mapeia o caminho de um evento para a subpasta de job (filho direto de
+    IMAGE_FIXER_DIR). None se o evento for na propria IMAGE_FIXER_DIR, fora
+    dela, ou num nome de topo que o pipeline possui."""
+    path = Path(event_path)
+    try:
+        rel = path.relative_to(IMAGE_FIXER_DIR)
+    except ValueError:
+        return None
+    if not rel.parts:
+        return None
+    if rel.parts[0] in _OWNED_NAMES:
+        return None
+    return IMAGE_FIXER_DIR / rel.parts[0]
+
+
+def is_owned_path(event_path: str) -> bool:
+    """True se o evento veio de arquivo/pasta que o proprio pipeline gera."""
+    path = Path(event_path)
+    try:
+        rel = path.relative_to(IMAGE_FIXER_DIR)
+    except ValueError:
+        return False
+    return bool(_OWNED_NAMES & set(rel.parts))
+
+
+class DebouncedJobHandler(FileSystemEventHandler):
+    """Reinicia um temporizador por job a cada evento; dispara on_ready(job_dir)
+    quando um job fica debounce_seconds sem novidade."""
+
+    def __init__(self, on_ready, debounce_seconds: float = IMAGE_FIXER_DEBOUNCE_SECONDS):
+        self._on_ready = on_ready
+        self._debounce_seconds = debounce_seconds
+        self._timers: dict[Path, threading.Timer] = {}
+        self._lock = threading.Lock()
+
+    def _handle(self, event_path: str) -> None:
+        if is_owned_path(event_path):
+            return
+        job_dir = job_root_for(event_path)
+        if job_dir is None:
+            return
+        with self._lock:
+            existente = self._timers.get(job_dir)
+            if existente is not None:
+                existente.cancel()
+            timer = threading.Timer(self._debounce_seconds, self._fire, args=(job_dir,))
+            timer.daemon = True
+            self._timers[job_dir] = timer
+            timer.start()
+
+    def _fire(self, job_dir: Path) -> None:
+        with self._lock:
+            self._timers.pop(job_dir, None)
+        self._on_ready(job_dir)
+
+    def on_created(self, event):
+        self._handle(event.src_path)
+
+    def on_modified(self, event):
+        self._handle(event.src_path)
+
+    def on_moved(self, event):
+        self._handle(event.dest_path)
+
+
+def start_watching(on_ready) -> Observer:
+    """Sobe o observer recursivo em IMAGE_FIXER_DIR. Quem chamar deve chamar
+    .stop() e .join() no Observer devolvido ao encerrar."""
+    IMAGE_FIXER_DIR.mkdir(parents=True, exist_ok=True)
+    handler = DebouncedJobHandler(on_ready)
+    observer = Observer()
+    observer.schedule(handler, str(IMAGE_FIXER_DIR), recursive=True)
+    observer.start()
+    logger.info(f"Observando {IMAGE_FIXER_DIR} (debounce={IMAGE_FIXER_DEBOUNCE_SECONDS}s)")
+    return observer
