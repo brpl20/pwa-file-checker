@@ -9,7 +9,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from src.config.settings import IMAGE_FIXER_PDF_MAX_MB, IMAGE_FIXER_REPORT_FILE
+from src.config.settings import (
+    IMAGE_FIXER_PDF_MAX_MB,
+    IMAGE_FIXER_RENAMER_SUBDIR,
+    IMAGE_FIXER_REPORT_FILE,
+)
 from src.utils.image_fixer import state
 from src.utils.image_fixer.agent import (
     build_instructions,
@@ -97,7 +101,8 @@ def process_job(job_dir: Path) -> dict:
 
         prompt_text = _read_prompt(prompt_file)
         summary = _preprocess_summary(report['scan_results'], report['pdf_results'])
-        instructions = build_instructions(job_dir, prompt_text, summary)
+        is_renamer = job_dir.parent.name == IMAGE_FIXER_RENAMER_SUBDIR
+        instructions = build_instructions(job_dir, prompt_text, summary, is_renamer=is_renamer)
         agent_result = run_agent(job_dir, instructions)
         report['agent_result'] = agent_result
         report['status'] = 'ok' if agent_result['sucesso'] else 'erro_agente'

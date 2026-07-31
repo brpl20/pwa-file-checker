@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pypdf import PdfWriter
 
-from src.config.settings import IMAGE_FIXER_REPORT_FILE
+from src.config.settings import IMAGE_FIXER_RENAMER_SUBDIR, IMAGE_FIXER_REPORT_FILE
 from src.utils.image_fixer import pdf_compress, pdf_split, pipeline
 
 
@@ -43,6 +43,54 @@ def test_process_job_fluxo_completo_grava_relatorio_e_marca_estado(tmp_path, mon
     assert resultado["status"] == "ok"
     assert marcados == [tmp_path]
     assert (tmp_path / IMAGE_FIXER_REPORT_FILE).exists()
+
+
+def test_process_job_repassa_is_renamer_true_quando_pai_e_o_container(tmp_path, monkeypatch):
+    job_dir = tmp_path / IMAGE_FIXER_RENAMER_SUBDIR / "NOTAS FISCAIS"
+    job_dir.mkdir(parents=True)
+    (job_dir / "PROMPT.txt").write_text("2026.07.NF (numero).(tomador)")
+
+    capturado = {}
+    monkeypatch.setattr(pipeline.state, "needs_processing", lambda job_dir: True)
+    monkeypatch.setattr(pipeline, "scan_images", lambda job_dir: [])
+
+    def fake_build_instructions(job_dir, prompt_text, summary, is_renamer=False):
+        capturado["is_renamer"] = is_renamer
+        return "instrucoes"
+
+    monkeypatch.setattr(pipeline, "build_instructions", fake_build_instructions)
+    monkeypatch.setattr(
+        pipeline, "run_agent",
+        lambda job_dir, instrucoes: {"sucesso": True, "resultado": {}})
+    monkeypatch.setattr(pipeline, "_post_webhook", lambda report: True)
+    monkeypatch.setattr(pipeline.state, "mark_processed", lambda job_dir: None)
+
+    pipeline.process_job(job_dir)
+
+    assert capturado["is_renamer"] is True
+
+
+def test_process_job_repassa_is_renamer_false_para_job_de_raiz(tmp_path, monkeypatch):
+    (tmp_path / "PROMPT.txt").write_text("organize os documentos")
+
+    capturado = {}
+    monkeypatch.setattr(pipeline.state, "needs_processing", lambda job_dir: True)
+    monkeypatch.setattr(pipeline, "scan_images", lambda job_dir: [])
+
+    def fake_build_instructions(job_dir, prompt_text, summary, is_renamer=False):
+        capturado["is_renamer"] = is_renamer
+        return "instrucoes"
+
+    monkeypatch.setattr(pipeline, "build_instructions", fake_build_instructions)
+    monkeypatch.setattr(
+        pipeline, "run_agent",
+        lambda job_dir, instrucoes: {"sucesso": True, "resultado": {}})
+    monkeypatch.setattr(pipeline, "_post_webhook", lambda report: True)
+    monkeypatch.setattr(pipeline.state, "mark_processed", lambda job_dir: None)
+
+    pipeline.process_job(tmp_path)
+
+    assert capturado["is_renamer"] is False
 
 
 def test_process_job_sem_pdfs_nao_chama_compressao(tmp_path, monkeypatch):
