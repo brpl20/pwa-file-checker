@@ -12,7 +12,11 @@ from pathlib import Path
 script_dir = Path(__file__).resolve().parent
 sys.path.insert(0, str(script_dir))
 
-from src.config.settings import IMAGE_FIXER_DIR, validate_paths  # noqa: E402
+from src.config.settings import (  # noqa: E402
+    IMAGE_FIXER_DIR,
+    IMAGE_FIXER_RENAMER_SUBDIR,
+    validate_paths,
+)
 from src.utils.image_fixer.pipeline import process_job  # noqa: E402
 from src.utils.image_fixer.state import is_generated_name, needs_processing  # noqa: E402
 from src.utils.image_fixer.watcher import start_watching  # noqa: E402
@@ -61,6 +65,24 @@ def _on_job_ready(job_dir: Path) -> None:
             _in_progress.discard(job_dir)
 
 
+def _job_candidates() -> list[Path]:
+    """Pastas candidatas a job na varredura inicial: filhas diretas de
+    IMAGE_FIXER_DIR, exceto a subpasta container (IMAGE_FIXER_RENAMER_SUBDIR),
+    cujas *subpastas* entram no lugar dela -- mesma regra de
+    watcher.job_root_for."""
+    resultado = []
+    for entry in sorted(p for p in IMAGE_FIXER_DIR.iterdir() if p.is_dir()):
+        if is_generated_name(entry.name):
+            continue
+        if entry.name == IMAGE_FIXER_RENAMER_SUBDIR:
+            resultado.extend(
+                p for p in sorted(entry.iterdir())
+                if p.is_dir() and not is_generated_name(p.name))
+            continue
+        resultado.append(entry)
+    return resultado
+
+
 def _sweep_pending_jobs() -> None:
     """Processa na hora os jobs largados enquanto o daemon estava fora.
 
@@ -69,14 +91,12 @@ def _sweep_pending_jobs() -> None:
     sempre. Nao entra no debounce -- o daemon acabou de subir, ninguem esta
     copiando arquivo neste instante."""
     try:
-        candidatos = sorted(p for p in IMAGE_FIXER_DIR.iterdir() if p.is_dir())
+        candidatos = _job_candidates()
     except OSError:
         logger.exception(f"Varredura inicial: nao consegui listar {IMAGE_FIXER_DIR}")
         return
 
     for job_dir in candidatos:
-        if is_generated_name(job_dir.name):
-            continue
         try:
             pendente = needs_processing(job_dir)
         except OSError:

@@ -1,6 +1,7 @@
 import threading
 
 import image_fixer_daemon as daemon
+from src.config.settings import IMAGE_FIXER_RENAMER_SUBDIR
 from src.utils.image_fixer import state
 
 
@@ -77,6 +78,25 @@ def test_sweep_processa_jobs_pendentes_deixados_com_o_daemon_fora(monkeypatch, t
     (em_dia / "foto.jpg").write_bytes(b"x")
     state.mark_processed(em_dia)
     (tmp_path / "solto.txt").write_text("nao e job")
+
+    monkeypatch.setattr(daemon, "IMAGE_FIXER_DIR", tmp_path)
+    processados = []
+    monkeypatch.setattr(daemon, "_on_job_ready", processados.append)
+
+    daemon._sweep_pending_jobs()
+
+    assert processados == [pendente]
+
+
+def test_sweep_processa_jobs_pendentes_dentro_do_container_renamer(monkeypatch, tmp_path):
+    container = tmp_path / IMAGE_FIXER_RENAMER_SUBDIR
+    pendente = container / "NOTAS FISCAIS"
+    pendente.mkdir(parents=True)
+    (pendente / "nfse.pdf").write_bytes(b"x")
+    em_dia = container / "OUTRO JOB"
+    em_dia.mkdir(parents=True)
+    (em_dia / "nfse.pdf").write_bytes(b"x")
+    state.mark_processed(em_dia)
 
     monkeypatch.setattr(daemon, "IMAGE_FIXER_DIR", tmp_path)
     processados = []
