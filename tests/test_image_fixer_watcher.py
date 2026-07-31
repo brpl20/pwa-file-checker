@@ -3,7 +3,11 @@ import time
 
 import pytest
 
-from src.config.settings import IMAGE_FIXER_SCANS_DIR, IMAGE_FIXER_STATE_FILE
+from src.config.settings import (
+    IMAGE_FIXER_RENAMER_SUBDIR,
+    IMAGE_FIXER_SCANS_DIR,
+    IMAGE_FIXER_STATE_FILE,
+)
 from src.utils.image_fixer import watcher
 
 
@@ -21,6 +25,26 @@ def test_job_root_for_none_fora_da_base(monkeypatch, tmp_path):
 def test_job_root_for_none_para_nome_de_topo_proprio_do_pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
     evento = str(tmp_path / IMAGE_FIXER_SCANS_DIR / "foto.jpg")
+    assert watcher.job_root_for(evento) is None
+
+
+def test_job_root_for_mapeia_subpasta_do_container_renamer(monkeypatch, tmp_path):
+    monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
+    evento = str(tmp_path / IMAGE_FIXER_RENAMER_SUBDIR / "NOTAS FISCAIS" / "nfse.pdf")
+    assert watcher.job_root_for(evento) == (
+        tmp_path / IMAGE_FIXER_RENAMER_SUBDIR / "NOTAS FISCAIS")
+
+
+def test_job_root_for_none_para_arquivo_solto_direto_no_container(monkeypatch, tmp_path):
+    monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
+    evento = str(tmp_path / IMAGE_FIXER_RENAMER_SUBDIR / "nfse.pdf")
+    assert watcher.job_root_for(evento) is None
+
+
+def test_job_root_for_none_para_subpasta_gerada_dentro_do_container(monkeypatch, tmp_path):
+    monkeypatch.setattr(watcher, "IMAGE_FIXER_DIR", tmp_path)
+    evento = str(
+        tmp_path / IMAGE_FIXER_RENAMER_SUBDIR / IMAGE_FIXER_SCANS_DIR / "foto.jpg")
     assert watcher.job_root_for(evento) is None
 
 

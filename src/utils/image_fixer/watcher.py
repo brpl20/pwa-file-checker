@@ -8,16 +8,23 @@ from pathlib import Path
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from src.config.settings import IMAGE_FIXER_DEBOUNCE_SECONDS, IMAGE_FIXER_DIR
+from src.config.settings import (
+    IMAGE_FIXER_DEBOUNCE_SECONDS,
+    IMAGE_FIXER_DIR,
+    IMAGE_FIXER_RENAMER_SUBDIR,
+)
 from src.utils.image_fixer.state import is_generated_name, is_generated_path
 
 logger = logging.getLogger(__name__)
 
 
 def job_root_for(event_path: str) -> Path | None:
-    """Mapeia o caminho de um evento para a subpasta de job (filho direto de
-    IMAGE_FIXER_DIR). None se o evento for na propria IMAGE_FIXER_DIR, fora
-    dela, ou num nome de topo que o pipeline possui."""
+    """Mapeia o caminho de um evento para a subpasta de job. Filho direto de
+    IMAGE_FIXER_DIR, exceto quando o filho direto e a subpasta container
+    (IMAGE_FIXER_RENAMER_SUBDIR): ai o job e a subpasta *dela* (um nivel a
+    mais), pois 000-RENAMER em si nunca e um job. None se o evento for na
+    propria IMAGE_FIXER_DIR, fora dela, num nome de topo que o pipeline
+    possui, ou direto dentro do container sem estar numa subpasta."""
     path = Path(event_path)
     try:
         rel = path.relative_to(IMAGE_FIXER_DIR)
@@ -27,6 +34,17 @@ def job_root_for(event_path: str) -> Path | None:
         return None
     if is_generated_name(rel.parts[0]):
         return None
+    if rel.parts[0] == IMAGE_FIXER_RENAMER_SUBDIR:
+        if len(rel.parts) < 2 or is_generated_name(rel.parts[1]):
+            return None
+        job_dir = IMAGE_FIXER_DIR / rel.parts[0] / rel.parts[1]
+        # Com so 2 partes o segundo componente pode ser um arquivo solto direto
+        # no container (ignorar) ou a propria subpasta de job sendo criada
+        # (valido) -- o path sozinho nao diferencia, so o disco. Com 3+ partes
+        # nao ha ambiguidade: o evento ja esta dentro de uma subpasta de job.
+        if len(rel.parts) == 2 and not job_dir.is_dir():
+            return None
+        return job_dir
     return IMAGE_FIXER_DIR / rel.parts[0]
 
 

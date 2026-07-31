@@ -58,6 +58,7 @@ IMAGE_FIXER_STATE_FILE = '.image-fixer-state.json'
 IMAGE_FIXER_REPORT_FILE = '_RELATORIO-IMAGE-FIXER.md'
 IMAGE_FIXER_SCANS_DIR = '.image-fixer-scans'
 IMAGE_FIXER_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.webp']
+IMAGE_FIXER_RENAMER_SUBDIR = '000-RENAMER'
 
 # Thresholds
 INACTIVE_DAYS_THRESHOLD = 730  # 2 years
