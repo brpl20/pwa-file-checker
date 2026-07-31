@@ -23,11 +23,22 @@ def find_prompt_file(job_dir: Path) -> Path | None:
     return None
 
 
-def build_instructions(job_dir: Path, prompt_text: str, preprocess_summary: str) -> str:
+def build_instructions(job_dir: Path, prompt_text: str, preprocess_summary: str,
+                        is_renamer: bool = False) -> str:
+    aviso_renamer = (
+        "Este e um job de RENOMEACAO EM LOTE: as instrucoes do usuario abaixo sao um "
+        "padrao fixo de nome de arquivo, nao uma lista de tarefas livres. Aplique esse "
+        "padrao a TODOS os arquivos de entrada da pasta, um por um, sem pular nenhum. "
+        "Leia o conteudo de cada arquivo para extrair os dados que o padrao pede. Se a "
+        "competencia (mes/ano) nao estiver clara no conteudo do documento, rode `stat` "
+        "no arquivo e use a data de insercao dele na pasta como pista.\n\n"
+        if is_renamer else ""
+    )
     return (
         "Voce esta restrito a esta pasta e so pode organizar arquivos dentro dela.\n"
         "Ignore .image-fixer-state.json, _RELATORIO-IMAGE-FIXER.md e a pasta "
         ".image-fixer-scans -- sao gerados pelo pipeline.\n\n"
+        f"{aviso_renamer}"
         f"Instrucoes do usuario para este job:\n{prompt_text}\n\n"
         f"Pre-processamento ja feito nesta pasta:\n{preprocess_summary}\n\n"
         "Execute o que as instrucoes pedirem (renomear, ordenar, juntar PDFs, "

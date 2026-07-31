@@ -56,6 +56,19 @@ def test_build_instructions_inclui_prompt_e_resumo():
     assert "nivel=alto" in texto
 
 
+def test_build_instructions_renamer_menciona_lote_e_stat():
+    texto = build_instructions(
+        Path("/job"), "2026.07.NF (numero).(tomador)", "(nada)", is_renamer=True)
+    assert "RENOMEACAO EM LOTE" in texto
+    assert "stat" in texto
+
+
+def test_build_instructions_sem_renamer_nao_menciona_lote():
+    texto = build_instructions(
+        Path("/job"), "junte tudo em ordem", "(nada)")
+    assert "RENOMEACAO EM LOTE" not in texto
+
+
 def test_run_agent_parseia_saida_json(monkeypatch, tmp_path):
     def fake_run(cmd, **kwargs):
         return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"ok": True}), stderr="")
