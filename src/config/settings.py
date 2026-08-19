@@ -51,6 +51,11 @@ AUTOREMOVE_DIRS = [
 # === IMAGE-FIXER (listener + pipeline) ===
 IMAGE_FIXER_DIR = BASE_DIR / 'IMAGE-FIXER (0000)'
 IMAGE_FIXER_DEBOUNCE_SECONDS = int(os.getenv('IMAGE_FIXER_DEBOUNCE_SECONDS', '300'))
+# Teto duro do agente que processa as imagens do job. Fica aqui, na raiz, e nao
+# no prompt: o prompt so informa o agente do orcamento, quem corta e o timeout
+# do subprocess. Somado ao debounce da o ciclo maximo de um job (5min + 10min).
+IMAGE_FIXER_AGENT_TIMEOUT_SECONDS = int(
+    os.getenv('IMAGE_FIXER_AGENT_TIMEOUT_SECONDS', '600'))
 IMAGE_FIXER_PDF_MAX_MB = 5
 IMAGE_FIXER_PROMPT_STEMS = ['prompt']
 IMAGE_FIXER_PROMPT_EXTS = ['', '.txt', '.md']

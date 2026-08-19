@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from pypdf import PdfWriter
 
-from src.config.settings import IMAGE_FIXER_RENAMER_SUBDIR, IMAGE_FIXER_REPORT_FILE
+from src.config.settings import (
+    IMAGE_FIXER_AGENT_TIMEOUT_SECONDS,
+    IMAGE_FIXER_RENAMER_SUBDIR,
+    IMAGE_FIXER_REPORT_FILE,
+)
 from src.utils.image_fixer import pdf_compress, pdf_split, pipeline
 
 
@@ -278,6 +282,117 @@ def test_relatorio_inclui_o_resumo_do_que_o_agente_fez(tmp_path, monkeypatch):
 
     texto = (tmp_path / IMAGE_FIXER_REPORT_FILE).read_text()
     assert "Renomeei 3 fotos e juntei os PDFs em final.pdf." in texto
+
+
+def _job_com_timeout(tmp_path, monkeypatch, progresso, parcial=""):
+    """Job que roda ate o agente e morre no teto de tempo."""
+    (tmp_path / "PROMPT.txt").write_text("ok")
+    monkeypatch.setattr(pipeline.state, "needs_processing", lambda job_dir: True)
+    monkeypatch.setattr(pipeline, "scan_images", lambda job_dir: [])
+    monkeypatch.setattr(
+        pipeline, "run_agent",
+        lambda job_dir, instrucoes: {
+            "sucesso": False, "erro": "timeout",
+            "progresso": progresso, "saida_parcial": parcial})
+    monkeypatch.setattr(pipeline, "_post_webhook", lambda report: True)
+    monkeypatch.setattr(pipeline.state, "mark_processed", lambda job_dir: None)
+    pipeline.process_job(tmp_path)
+    return (tmp_path / IMAGE_FIXER_REPORT_FILE).read_text(encoding="utf-8")
+
+
+def test_relatorio_de_timeout_lista_o_que_o_agente_alcancou(tmp_path, monkeypatch):
+    """'Agente falhou: timeout' sozinho nao diz nada a quem le -- o relatorio
+    precisa mostrar ate onde o trabalho chegou antes de ser cortado."""
+    texto = _job_com_timeout(
+        tmp_path, monkeypatch, [".work/scanify.py", "LAUDO MEDICO - 1.pdf"])
+    assert ".work/scanify.py" in texto
+    assert "LAUDO MEDICO - 1.pdf" in texto
+
+
+def test_relatorio_de_timeout_explica_o_erro_em_vez_de_so_dizer_timeout(
+        tmp_path, monkeypatch):
+    texto = _job_com_timeout(tmp_path, monkeypatch, ["p1.jpg"])
+    assert f"{IMAGE_FIXER_AGENT_TIMEOUT_SECONDS // 60} minutos" in texto
+
+
+def test_relatorio_de_timeout_ressalva_que_a_entrega_pode_estar_incompleta(
+        tmp_path, monkeypatch):
+    """O usuario pediu isso explicitamente: dizer o que foi feito e avisar que
+    mesmo assim o resultado pode nao ser o desejado."""
+    texto = _job_com_timeout(tmp_path, monkeypatch, ["p1.jpg"])
+    assert "pode nao estar como voce pediu" in texto
+
+
+def test_relatorio_de_timeout_sem_progresso_diz_que_nada_mudou(tmp_path, monkeypatch):
+    texto = _job_com_timeout(tmp_path, monkeypatch, [])
+    assert "nao chegou a alterar nenhum arquivo" in texto
+
+
+def test_relatorio_de_timeout_inclui_a_saida_parcial_quando_houver(
+        tmp_path, monkeypatch):
+    texto = _job_com_timeout(
+        tmp_path, monkeypatch, ["p1.jpg"], parcial="erro de import no numpy")
+    assert "erro de import no numpy" in texto
+
+
+def _job_com_resposta(tmp_path, monkeypatch, agent_result):
+    """Job que roda ate o fim com a resposta de agente que o teste mandar."""
+    (tmp_path / "PROMPT.txt").write_text("ok")
+    monkeypatch.setattr(pipeline.state, "needs_processing", lambda job_dir: True)
+    monkeypatch.setattr(pipeline, "scan_images", lambda job_dir: [])
+    monkeypatch.setattr(pipeline, "run_agent", lambda job_dir, i: agent_result)
+    monkeypatch.setattr(pipeline, "_post_webhook", lambda report: True)
+    monkeypatch.setattr(pipeline.state, "mark_processed", lambda job_dir: None)
+    disparos = []
+    monkeypatch.setattr(pipeline, "disparar_melhoria",
+                        lambda job, melhoria: disparos.append((job, melhoria)))
+    pipeline.process_job(tmp_path)
+    return disparos
+
+
+def _com_melhoria(texto):
+    return {"sucesso": True,
+            "resultado": {"is_error": False, "subtype": "success", "result": texto}}
+
+
+def test_process_job_dispara_a_melhoria_do_scanify_quando_o_agente_sugeriu(
+        tmp_path, monkeypatch):
+    disparos = _job_com_resposta(tmp_path, monkeypatch, _com_melhoria(
+        '```json\n{"resumo": "ok", "melhoria_scanify": "sombra sobrou na margem"}\n```'))
+    assert disparos == [(tmp_path.name, "sombra sobrou na margem")]
+
+
+def test_process_job_nao_dispara_melhoria_quando_nao_ha_sugestao(tmp_path, monkeypatch):
+    disparos = _job_com_resposta(
+        tmp_path, monkeypatch, _com_melhoria('{"resumo": "ficou otimo"}'))
+    assert disparos == []
+
+
+def test_process_job_nao_dispara_melhoria_quando_o_agente_falhou(tmp_path, monkeypatch):
+    disparos = _job_com_resposta(
+        tmp_path, monkeypatch,
+        {"sucesso": False, "erro": "timeout", "progresso": [], "saida_parcial": ""})
+    assert disparos == []
+
+
+def test_falha_ao_disparar_a_melhoria_nao_derruba_o_job(tmp_path, monkeypatch):
+    """A melhoria e um extra: se ela explodir, o job do cliente continua ok."""
+    (tmp_path / "PROMPT.txt").write_text("ok")
+    monkeypatch.setattr(pipeline.state, "needs_processing", lambda job_dir: True)
+    monkeypatch.setattr(pipeline, "scan_images", lambda job_dir: [])
+    monkeypatch.setattr(pipeline, "run_agent", lambda job_dir, i: _com_melhoria(
+        '{"melhoria_scanify": "algo"}'))
+    monkeypatch.setattr(pipeline, "_post_webhook", lambda report: True)
+    monkeypatch.setattr(pipeline.state, "mark_processed", lambda job_dir: None)
+
+    def explode(job, melhoria):
+        raise RuntimeError("sem disco")
+
+    monkeypatch.setattr(pipeline, "disparar_melhoria", explode)
+
+    report = pipeline.process_job(tmp_path)
+    assert report["status"] == "ok"
+    assert (tmp_path / IMAGE_FIXER_REPORT_FILE).exists()
 
 
 def _pdf_com_paginas(caminho, n):

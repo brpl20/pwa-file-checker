@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from src.config.settings import IMAGE_FIXER_AGENT_TIMEOUT_SECONDS
 from src.utils.image_fixer.agent import (
     build_instructions,
     find_prompt_file,
@@ -69,6 +70,38 @@ def test_build_instructions_sem_renamer_nao_menciona_lote():
     assert "RENOMEACAO EM LOTE" not in texto
 
 
+def test_build_instructions_manda_usar_os_scans_como_base():
+    """A causa raiz do timeout do LUIS H: o pipeline entregava as imagens ja
+    tratadas em .image-fixer-scans e no mesmo folego mandava ignora-las, entao
+    o agente reimplementava visao computacional do zero."""
+    texto = build_instructions(Path("/job"), "junte tudo", "- imagem a.jpg: nivel=alto")
+    assert "ponto de partida" in texto
+    assert "e a pasta .image-fixer-scans" not in texto
+
+
+def test_build_instructions_ainda_manda_ignorar_estado_e_relatorio():
+    texto = build_instructions(Path("/job"), "junte tudo", "(nada)")
+    assert ".image-fixer-state.json" in texto
+    assert "_RELATORIO-IMAGE-FIXER.md" in texto
+
+
+def test_build_instructions_explica_o_nivel_baixo():
+    """nivel=baixo quer dizer que a deteccao do documento falhou -- sem essa
+    traducao o agente nao sabe o que ainda falta fazer por conta propria."""
+    texto = build_instructions(Path("/job"), "junte tudo", "- imagem a.jpg: nivel=baixo")
+    assert "deteccao falhou" in texto
+
+
+def test_build_instructions_informa_o_teto_de_tempo():
+    texto = build_instructions(Path("/job"), "junte tudo", "(nada)")
+    assert f"{IMAGE_FIXER_AGENT_TIMEOUT_SECONDS // 60} minutos" in texto
+
+
+def test_build_instructions_pede_o_campo_de_melhoria_do_scanify():
+    texto = build_instructions(Path("/job"), "junte tudo", "(nada)")
+    assert "melhoria_scanify" in texto
+
+
 def test_run_agent_parseia_saida_json(monkeypatch, tmp_path):
     def fake_run(cmd, **kwargs):
         return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"ok": True}), stderr="")
@@ -110,7 +143,51 @@ def test_run_agent_marca_falha_em_timeout(monkeypatch, tmp_path):
 
     monkeypatch.setattr("src.utils.image_fixer.agent.subprocess.run", fake_run)
     resultado = run_agent(tmp_path, "instrucoes")
-    assert resultado == {"sucesso": False, "erro": "timeout"}
+    assert resultado["sucesso"] is False
+    assert resultado["erro"] == "timeout"
+
+
+def test_run_agent_no_timeout_guarda_a_saida_parcial(monkeypatch, tmp_path):
+    """Sem isto o timeout vira um beco sem saida: o LUIS H so foi diagnosticado
+    vasculhando .work/ na mao porque stdout/stderr eram jogados fora."""
+    def fake_run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(
+            cmd, 600, output="ja tinha escrito isto", stderr="e isto")
+
+    monkeypatch.setattr("src.utils.image_fixer.agent.subprocess.run", fake_run)
+    resultado = run_agent(tmp_path, "instrucoes")
+    assert "ja tinha escrito isto" in resultado["saida_parcial"]
+    assert "e isto" in resultado["saida_parcial"]
+
+
+def test_run_agent_no_timeout_lista_o_que_o_agente_alcancou(monkeypatch, tmp_path):
+    (tmp_path / "antes.jpg").write_bytes(b"x")
+
+    def fake_run(cmd, **kwargs):
+        (tmp_path / "p1.jpg").write_bytes(b"x")
+        work = tmp_path / ".work"
+        work.mkdir()
+        (work / "scanify.py").write_text("codigo")
+        raise subprocess.TimeoutExpired(cmd, 600)
+
+    monkeypatch.setattr("src.utils.image_fixer.agent.subprocess.run", fake_run)
+    resultado = run_agent(tmp_path, "instrucoes")
+    assert "p1.jpg" in resultado["progresso"]
+    assert ".work/scanify.py" in resultado["progresso"]
+    assert "antes.jpg" not in resultado["progresso"]
+
+
+def test_run_agent_usa_o_teto_de_tempo_das_settings(monkeypatch, tmp_path):
+    """O teto mora na raiz (settings), nao no prompt e nem espalhado no modulo."""
+    capturado = {}
+
+    def fake_run(cmd, **kwargs):
+        capturado["timeout"] = kwargs.get("timeout")
+        return subprocess.CompletedProcess(cmd, 0, stdout="{}", stderr="")
+
+    monkeypatch.setattr("src.utils.image_fixer.agent.subprocess.run", fake_run)
+    run_agent(tmp_path, "instrucoes")
+    assert capturado["timeout"] == IMAGE_FIXER_AGENT_TIMEOUT_SECONDS
 
 
 def test_run_agent_marca_falha_em_json_invalido(monkeypatch, tmp_path):

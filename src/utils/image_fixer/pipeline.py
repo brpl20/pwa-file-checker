@@ -17,10 +17,12 @@ from src.config.settings import (
 from src.utils.image_fixer import state
 from src.utils.image_fixer.agent import (
     build_instructions,
+    descrever_erro,
     find_prompt_file,
     result_summary,
     run_agent,
 )
+from src.utils.image_fixer.improve import disparar_melhoria, extrair_melhoria
 from src.utils.image_fixer.pdf_compress import compress_pdf
 from src.utils.image_fixer.pdf_split import split_pdf
 from src.utils.image_fixer.preprocess import scan_images
@@ -115,18 +117,58 @@ def process_job(job_dir: Path) -> dict:
     return report
 
 
+def _propor_melhoria(job_dir: Path, report: dict) -> None:
+    """Se o agente disse que o scanify ficou aquem, manda a licao virar PR.
+
+    Sai na hora: a melhoria roda destacada e sem teto de tempo, enquanto o teto
+    de IMAGE_FIXER_AGENT_TIMEOUT_SECONDS vale so para o job do cliente."""
+    melhoria = extrair_melhoria(report.get('agent_result') or {})
+    if melhoria:
+        disparar_melhoria(job_dir.name, melhoria)
+
+
 def _finalizar(job_dir: Path, report: dict) -> None:
-    """Relatorio + webhook + estado, cada um isolado: uma falha aqui nao pode
-    impedir a marcacao do job (senao ele volta a rodar pra sempre)."""
+    """Relatorio + webhook + estado + melhoria, cada um isolado: uma falha aqui
+    nao pode impedir a marcacao do job (senao ele volta a rodar pra sempre)."""
     for etapa, acao in (
         ('gravar o relatorio', lambda: _write_report(job_dir, report)),
         ('postar no webhook', lambda: _post_webhook(report)),
         ('marcar o estado', lambda: state.mark_processed(job_dir)),
+        ('propor a melhoria do scanify', lambda: _propor_melhoria(job_dir, report)),
     ):
         try:
             acao()
         except Exception:
             logger.exception(f"{job_dir.name}: falha ao {etapa}")
+
+
+def _secao_de_falha(agent_result: dict) -> list[str]:
+    """Falha do agente contada por inteiro: o motivo em portugues, ate onde o
+    trabalho chegou e a ressalva de que o que sobrou na pasta pode nao ser o
+    que foi pedido. Antes disso o relatorio dizia so 'Agente falhou: timeout',
+    e descobrir o resto exigia ir catar mtime em .work/ na mao."""
+    linhas = [f"\nAgente falhou: {descrever_erro(agent_result)}."]
+
+    progresso = agent_result.get('progresso')
+    if progresso:
+        linhas.append("\nO agente chegou a mexer nestes arquivos antes de parar:")
+        linhas.extend(f"- {caminho}" for caminho in progresso)
+        linhas.append(
+            "\nEles ficaram no estado em que estavam na hora do corte, entao o "
+            "resultado pode nao estar como voce pediu -- confira antes de usar.")
+    elif progresso is not None:
+        linhas.append(
+            "\nO agente nao chegou a alterar nenhum arquivo da pasta: os "
+            "originais estao intactos.")
+
+    parcial = (agent_result.get('saida_parcial') or '').strip()
+    if parcial:
+        linhas.extend(["\nUltima saida do agente antes de parar:", "```",
+                       parcial, "```"])
+
+    linhas.append(
+        "\nToque em algum arquivo da pasta para reprocessar o job.")
+    return linhas
 
 
 def _write_report(job_dir: Path, report: dict) -> None:
@@ -144,7 +186,7 @@ def _write_report(job_dir: Path, report: dict) -> None:
     if agent_result.get('sucesso'):
         linhas.append("\nAgente concluiu com sucesso.")
     else:
-        linhas.append(f"\nAgente falhou: {agent_result.get('erro')}")
+        linhas.extend(_secao_de_falha(agent_result))
     resumo = result_summary(agent_result)
     if resumo:
         linhas.extend(["", "## O que o agente relatou", "", resumo])
