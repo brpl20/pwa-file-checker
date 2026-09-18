@@ -160,6 +160,11 @@ systemctl --user restart pwa-image-fixer.service
 tail -f image_fixer_daemon.log
 ```
 
+O serviço chama o `claude` CLI pelo PATH, e o PATH de um serviço `systemd --user`
+não inclui `~/.local/bin`. A unit em `~/.config/systemd/user/pwa-image-fixer.service`
+precisa de `Environment=PATH=/home/brpl/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
+sem isso todo job morre com `FileNotFoundError: 'claude'` (aconteceu em 16/09/2026).
+
 ## Configuração geral
 
 ```bash
