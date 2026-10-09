@@ -12,7 +12,7 @@ from src.config.settings import (
     IMAGE_FIXER_PROMPT_STEMS,
     IMAGE_FIXER_SCANS_DIR,
 )
-from src.utils.image_fixer import state
+from src.utils.image_fixer import state, status
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,13 @@ def descrever_erro(agent_result: dict) -> str:
     'timeout' sozinho nao diz nada a quem abriu a pasta esperando o documento
     pronto -- diz o que aconteceu e por que parou."""
     erro = agent_result.get('erro') or 'motivo desconhecido'
+    conta = status.classificar_erro(erro)
+    if conta == status.SEM_CREDITOS:
+        return ("os creditos / limite de uso do Claude acabaram, entao o job nao "
+                f"pode ser feito agora (detalhe: {erro})")
+    if conta == status.ERRO_CLAUDE:
+        return ("o Claude nao respondeu (login expirado, programa nao "
+                f"encontrado ou erro do servico) -- detalhe: {erro}")
     if erro == 'timeout':
         minutos = IMAGE_FIXER_AGENT_TIMEOUT_SECONDS // 60
         return (f"o trabalho passou do teto de {minutos} minutos e foi "

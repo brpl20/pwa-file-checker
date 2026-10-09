@@ -14,7 +14,7 @@ from src.config.settings import (
     IMAGE_FIXER_RENAMER_SUBDIR,
     IMAGE_FIXER_REPORT_FILE,
 )
-from src.utils.image_fixer import state
+from src.utils.image_fixer import state, status
 from src.utils.image_fixer.agent import (
     build_instructions,
     descrever_erro,
@@ -113,8 +113,24 @@ def process_job(job_dir: Path) -> dict:
         report['status'] = 'erro_pipeline'
         report['erro'] = f"{type(e).__name__}: {e}"
     finally:
+        report['erro_conta'] = erro_de_conta(report)
         _finalizar(job_dir, report)
     return report
+
+
+def erro_de_conta(report: dict) -> str | None:
+    """status.SEM_CREDITOS / status.ERRO_CLAUDE quando a falha e da conta do
+    Claude (creditos, login, CLI ausente) e nao do job; None caso contrario."""
+    agent_result = report.get('agent_result') or {}
+    textos = [report.get('erro'), agent_result.get('erro'),
+              agent_result.get('saida_parcial'), agent_result.get('bruto')]
+    if report.get('status') == 'ok':
+        return None
+    for texto in textos:
+        estado = status.classificar_erro(texto if isinstance(texto, str) else None)
+        if estado:
+            return estado
+    return None
 
 
 def _propor_melhoria(job_dir: Path, report: dict) -> None:
@@ -129,20 +145,27 @@ def _propor_melhoria(job_dir: Path, report: dict) -> None:
 
 def _finalizar(job_dir: Path, report: dict) -> None:
     """Relatorio + webhook + estado + melhoria, cada um isolado: uma falha aqui
-    nao pode impedir a marcacao do job (senao ele volta a rodar pra sempre)."""
-    for etapa, acao in (
+    nao pode impedir a marcacao do job (senao ele volta a rodar pra sempre).
+
+    Excecao: falha de conta do Claude (sem creditos, login) NAO marca o job --
+    o problema nao e dele, e o daemon o refaz sozinho quando o Claude voltar."""
+    etapas = [
         ('gravar o relatorio', lambda: _write_report(job_dir, report)),
         ('postar no webhook', lambda: _post_webhook(report)),
-        ('marcar o estado', lambda: state.mark_processed(job_dir)),
-        ('propor a melhoria do scanify', lambda: _propor_melhoria(job_dir, report)),
-    ):
+    ]
+    if not report.get('erro_conta'):
+        etapas += [
+            ('marcar o estado', lambda: state.mark_processed(job_dir)),
+            ('propor a melhoria do scanify', lambda: _propor_melhoria(job_dir, report)),
+        ]
+    for etapa, acao in etapas:
         try:
             acao()
         except Exception:
             logger.exception(f"{job_dir.name}: falha ao {etapa}")
 
 
-def _secao_de_falha(agent_result: dict) -> list[str]:
+def _secao_de_falha(agent_result: dict, refaz_sozinho: bool = False) -> list[str]:
     """Falha do agente contada por inteiro: o motivo em portugues, ate onde o
     trabalho chegou e a ressalva de que o que sobrou na pasta pode nao ser o
     que foi pedido. Antes disso o relatorio dizia so 'Agente falhou: timeout',
@@ -166,27 +189,35 @@ def _secao_de_falha(agent_result: dict) -> list[str]:
         linhas.extend(["\nUltima saida do agente antes de parar:", "```",
                        parcial, "```"])
 
-    linhas.append(
-        "\nToque em algum arquivo da pasta para reprocessar o job.")
+    if not refaz_sozinho:
+        linhas.append(
+            "\nToque em algum arquivo da pasta para reprocessar o job.")
     return linhas
 
 
 def _write_report(job_dir: Path, report: dict) -> None:
     agent_result = report.get('agent_result') or {}
     linhas = [f"# IMAGE-FIXER — {report['job']}", "", f"Status: {report['status']}", ""]
+    if report.get('erro_conta'):
+        linhas += [
+            f"**SISTEMA INDISPONIVEL: {report['erro_conta']}.** Este job NAO foi "
+            "feito por um problema na conta do Claude, nao nos seus arquivos. "
+            "Nao precisa fazer nada: o sistema tenta de novo sozinho a cada "
+            "poucos minutos e o job sai assim que o Claude voltar. Se demorar, "
+            "avise o Bruno.", ""]
     for r in report['scan_results']:
         linhas.append(f"- imagem {Path(r['arquivo']).name}: nivel={r['nivel']}")
     for r in report['pdf_results']:
         extra = f", partes={len(r['partes'])}" if 'partes' in r else ""
         linhas.append(f"- pdf {Path(r['arquivo']).name}: comprimido={r['comprimido']}{extra}")
-    if report.get('erro'):
+    if report.get('erro') and not report.get('erro_conta'):
         linhas.append(f"\nO pipeline falhou nesta rodada: {report['erro']}")
         linhas.append("Corrija a causa e toque em algum arquivo da pasta para "
                       "reprocessar o job.")
     if agent_result.get('sucesso'):
         linhas.append("\nAgente concluiu com sucesso.")
     else:
-        linhas.extend(_secao_de_falha(agent_result))
+        linhas.extend(_secao_de_falha(agent_result, bool(report.get('erro_conta'))))
     resumo = result_summary(agent_result)
     if resumo:
         linhas.extend(["", "## O que o agente relatou", "", resumo])

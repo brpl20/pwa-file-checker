@@ -11,6 +11,7 @@ from src.config.settings import (
     IMAGE_FIXER_REPORT_FILE,
     IMAGE_FIXER_SCANS_DIR,
     IMAGE_FIXER_STATE_FILE,
+    IMAGE_FIXER_STATUS_PREFIX,
 )
 
 # Nomes fixos que o pipeline cria em toda pasta de job.
@@ -32,7 +33,9 @@ def is_generated_name(name: str) -> bool:
     pipeline reprocessa a propria saida (doc-comprimido-comprimido.pdf...) e o
     watcher acorda sozinho a cada arquivo que ele mesmo grava.
     """
-    return name in OWNED_NAMES or bool(_GENERATED_PDF_RE.search(name))
+    return (name in OWNED_NAMES
+            or name.startswith(IMAGE_FIXER_STATUS_PREFIX)
+            or bool(_GENERATED_PDF_RE.search(name)))
 
 
 def is_generated_path(parts: Iterable[str]) -> bool:

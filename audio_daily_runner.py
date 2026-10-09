@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Daily runner: scans BASE_DIR/<client>/ATENDIMENTO/ for new audio files,
+Daily runner: scans ATIVOS_DIR/<client>/ATENDIMENTO/ for new audio files,
 transcribes them locally with Whisper, generates a structured report via
 OpenRouter, and POSTs the run summary to the N8N webhook.
 
@@ -25,7 +25,7 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 from src.config.settings import (
-    BASE_DIR,
+    ATIVOS_DIR,
     OPENROUTER_API_KEY,
     OPENROUTER_MODEL,
     WHISPER_MODEL,
@@ -59,15 +59,15 @@ logger = logging.getLogger(__name__)
 
 
 def client_folder_for(audio_path: Path) -> str:
-    """Walk up from audio file to the client folder (BASE_DIR/<client>/ATENDIMENTO/...)."""
-    rel = audio_path.relative_to(BASE_DIR)
+    """Walk up from audio file to the client folder (ATIVOS_DIR/<client>/ATENDIMENTO/...)."""
+    rel = audio_path.relative_to(ATIVOS_DIR)
     return rel.parts[0] if rel.parts else "(unknown)"
 
 
 def run() -> dict:
     results = {
         "timestamp": datetime.now().isoformat(),
-        "base_dir": str(BASE_DIR),
+        "base_dir": str(ATIVOS_DIR),
         "whisper_model": WHISPER_MODEL,
         "openrouter_model": OPENROUTER_MODEL if OPENROUTER_API_KEY else "(no API key)",
         "transcribed": [],
@@ -76,12 +76,12 @@ def run() -> dict:
         "failures": [],
     }
 
-    audio_files = list(find_audio_files(BASE_DIR))
+    audio_files = list(find_audio_files(ATIVOS_DIR))
     logger.info(f"Found {len(audio_files)} audio file(s) under ATENDIMENTO/ folders")
 
     for audio in audio_files:
         client = client_folder_for(audio)
-        rel_audio = audio.relative_to(BASE_DIR)
+        rel_audio = audio.relative_to(ATIVOS_DIR)
 
         # Stage 1 — transcription
         if needs_transcription(audio):

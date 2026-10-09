@@ -20,7 +20,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 from src.utils.folder_checker import FolderChecker
 from src.utils.file_operations import FileOperations
 from src.config.settings import (
-    BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
+    BASE_DIR, ATIVOS_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
 
 N8N_WEBHOOK_URL = "https://n8n.srv921079.hstgr.cloud/webhook/b657fab8-c7ff-4a0c-90cc-0b49ce9a7411"
 
@@ -35,8 +35,8 @@ logger = logging.getLogger(__name__)
 
 def run_checks() -> dict:
     """Run all checks and return structured results (mirrors src/main.py)."""
-    folder_checker = FolderChecker(BASE_DIR)
-    file_ops = FileOperations(BASE_DIR)
+    folder_checker = FolderChecker(ATIVOS_DIR)
+    file_ops = FileOperations(ATIVOS_DIR)
 
     results = {
         "timestamp": datetime.now().isoformat(),
@@ -47,11 +47,13 @@ def run_checks() -> dict:
     # 1. Auto-remove junk folders
     import shutil
     removed = []
-    for dirname in AUTOREMOVE_DIRS:
-        target = BASE_DIR / dirname
-        if target.exists():
-            shutil.rmtree(target)
-            removed.append(dirname)
+    # O OneDrive cria o lixo tanto na raiz quanto dentro da pasta dos ativos.
+    for raiz in (BASE_DIR, ATIVOS_DIR):
+        for dirname in AUTOREMOVE_DIRS:
+            target = raiz / dirname
+            if target.exists():
+                shutil.rmtree(target)
+                removed.append(str(target.relative_to(BASE_DIR)))
     results["checks"]["autoremoved_folders"] = removed
 
     # 2. Inactive folders

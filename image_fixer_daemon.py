@@ -14,9 +14,11 @@ sys.path.insert(0, str(script_dir))
 
 from src.config.settings import (  # noqa: E402
     IMAGE_FIXER_DIR,
+    IMAGE_FIXER_HEARTBEAT_SECONDS,
     IMAGE_FIXER_RENAMER_SUBDIR,
     validate_paths,
 )
+from src.utils.image_fixer import status  # noqa: E402
 from src.utils.image_fixer.pipeline import process_job  # noqa: E402
 from src.utils.image_fixer.state import is_generated_name, needs_processing  # noqa: E402
 from src.utils.image_fixer.watcher import start_watching  # noqa: E402
@@ -40,6 +42,31 @@ _running = True
 _in_progress: set[Path] = set()
 _in_progress_lock = threading.Lock()
 
+# Estado mostrado ao usuario no arquivo de status (ver status.py). Muda quando
+# um job revela que o Claude esta sem credito/login, e volta a ONLINE quando um
+# job chega ao agente sem esse tipo de erro.
+_estado = status.ONLINE
+_detalhe = ''
+_estado_lock = threading.Lock()
+
+# Uma varredura por vez: o heartbeat dispara a de retentativa em thread propria.
+_sweep_lock = threading.Lock()
+
+
+def _set_status(estado: str, detalhe: str = '') -> None:
+    global _estado, _detalhe
+    with _estado_lock:
+        mudou = estado != _estado
+        _estado, _detalhe = estado, detalhe
+    if mudou:
+        logger.info(f"Status do sistema: {estado}")
+    status.write_status(estado, detalhe)
+
+
+def _status_atual() -> tuple[str, str]:
+    with _estado_lock:
+        return _estado, _detalhe
+
 
 def _stop(signum, frame):
     global _running
@@ -58,6 +85,13 @@ def _on_job_ready(job_dir: Path) -> None:
     try:
         report = process_job(job_dir)
         logger.info(f"Job {job_dir.name}: status={report['status']}")
+        conta = report.get('erro_conta')
+        if conta:
+            agent_result = report.get('agent_result') or {}
+            _set_status(conta, report.get('erro') or agent_result.get('erro') or '')
+        elif report['status'] in ('ok', 'erro_agente'):
+            # O agente rodou e respondeu: o Claude esta disponivel.
+            _set_status(status.ONLINE)
     except Exception:
         logger.exception(f"Falha processando job {job_dir.name}")
     finally:
@@ -83,19 +117,29 @@ def _job_candidates() -> list[Path]:
     return resultado
 
 
-def _sweep_pending_jobs() -> None:
+def _sweep_pending_jobs() -> int:
     """Processa na hora os jobs largados enquanto o daemon estava fora.
 
     Reboot, `systemctl restart` ou crash: a pasta ja esta la e o inotify nunca
     vai gerar evento pra ela, entao sem esta varredura o job fica parado pra
     sempre. Nao entra no debounce -- o daemon acabou de subir, ninguem esta
     copiando arquivo neste instante."""
+    if not _sweep_lock.acquire(blocking=False):
+        return 0
+    try:
+        return _sweep_pending_jobs_locked()
+    finally:
+        _sweep_lock.release()
+
+
+def _sweep_pending_jobs_locked() -> int:
     try:
         candidatos = _job_candidates()
     except OSError:
         logger.exception(f"Varredura inicial: nao consegui listar {IMAGE_FIXER_DIR}")
-        return
+        return 0
 
+    pendentes = 0
     for job_dir in candidatos:
         try:
             pendente = needs_processing(job_dir)
@@ -104,8 +148,29 @@ def _sweep_pending_jobs() -> None:
             continue
         if not pendente:
             continue
-        logger.info(f"Varredura inicial: {job_dir.name} tem novidade, processando agora")
+        pendentes += 1
+        logger.info(f"Varredura: {job_dir.name} tem novidade, processando agora")
         _on_job_ready(job_dir)
+    return pendentes
+
+
+def _heartbeat() -> None:
+    """Regrava a hora no arquivo de status. Fora do ONLINE, retenta os jobs
+    que ficaram para tras por falta de credito/login -- e assim que o sistema
+    volta sozinho quando o Claude e liberado. Em thread propria para nao
+    travar o loop principal (e o SIGTERM) durante um job de ate 10 minutos."""
+    estado, detalhe = _status_atual()
+    status.write_status(estado, detalhe)
+    if estado == status.ONLINE:
+        return
+
+    def _retentar():
+        if _sweep_pending_jobs() == 0 and _status_atual()[0] != status.ONLINE:
+            # Nada mais pendente: nao ha como saber se o Claude voltou, mas
+            # tambem nao ha job travado -- o proximo job confirma.
+            _set_status(status.ONLINE)
+
+    threading.Thread(target=_retentar, name='retentativa', daemon=True).start()
 
 
 def main() -> None:
@@ -116,13 +181,20 @@ def main() -> None:
 
     # Observer primeiro: assim nada que chegar durante a varredura se perde.
     observer = start_watching(_on_job_ready)
-    _sweep_pending_jobs()
+    _set_status(status.ONLINE)
+    threading.Thread(target=_sweep_pending_jobs, name='varredura-inicial',
+                     daemon=True).start()
+    proximo_heartbeat = time.monotonic() + IMAGE_FIXER_HEARTBEAT_SECONDS
     try:
         while _running:
             time.sleep(1)
+            if time.monotonic() >= proximo_heartbeat:
+                proximo_heartbeat = time.monotonic() + IMAGE_FIXER_HEARTBEAT_SECONDS
+                _heartbeat()
     finally:
         observer.stop()
         observer.join()
+        status.write_status(status.OFFLINE)
         logger.info("=== IMAGE-FIXER daemon encerrado ===")
 
 

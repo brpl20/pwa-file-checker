@@ -66,9 +66,10 @@ def test_base_dir_padrao_nao_aponta_para_maquina_de_ninguem(monkeypatch):
     assert "/Users/" not in str(settings.BASE_DIR)
 
 
-def test_image_fixer_dir_is_under_base_dir():
+def test_image_fixer_dir_fica_dentro_dos_ativos():
     settings = importlib.reload(importlib.import_module("src.config.settings"))
-    assert settings.IMAGE_FIXER_DIR == settings.BASE_DIR / "IMAGE-FIXER (0000)"
+    assert settings.ATIVOS_DIR == settings.BASE_DIR / "AA --- ATIVOS ESCRITORIO"
+    assert settings.IMAGE_FIXER_DIR == settings.ATIVOS_DIR / "IMAGE-FIXER (0000)"
 
 
 def test_image_fixer_prompt_matching_constants():

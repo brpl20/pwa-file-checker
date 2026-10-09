@@ -15,6 +15,11 @@ load_dotenv()
 # expanduser() para que BASE_DIR=~/OneDrive funcione no .env.
 BASE_DIR = Path(os.getenv('BASE_DIR', '/BASE_DIR-NAO-CONFIGURADA')).expanduser()
 
+# Pastas dos clientes ativos. Desde out/2026 elas nao ficam mais soltas na
+# raiz do BASE_DIR, e sim dentro desta subpasta -- e e aqui que a conferencia,
+# a transcricao de audio e o IMAGE-FIXER trabalham.
+ATIVOS_DIR = BASE_DIR / os.getenv('ATIVOS_SUBDIR', 'AA --- ATIVOS ESCRITORIO')
+
 # Model Directories
 ZMODELOS_DIR = BASE_DIR / 'AAA --- NAO CLIENTE' / 'ZMODELOS'
 MODELOS_DIR = BASE_DIR / 'AAA --- NAO CLIENTE' / 'MODELOS'
@@ -49,7 +54,7 @@ AUTOREMOVE_DIRS = [
 ]
 
 # === IMAGE-FIXER (listener + pipeline) ===
-IMAGE_FIXER_DIR = BASE_DIR / 'IMAGE-FIXER (0000)'
+IMAGE_FIXER_DIR = ATIVOS_DIR / 'IMAGE-FIXER (0000)'
 IMAGE_FIXER_DEBOUNCE_SECONDS = int(os.getenv('IMAGE_FIXER_DEBOUNCE_SECONDS', '300'))
 # Teto duro do agente que processa as imagens do job. Fica aqui, na raiz, e nao
 # no prompt: o prompt so informa o agente do orcamento, quem corta e o timeout
@@ -64,6 +69,10 @@ IMAGE_FIXER_REPORT_FILE = '_RELATORIO-IMAGE-FIXER.md'
 IMAGE_FIXER_SCANS_DIR = '.image-fixer-scans'
 IMAGE_FIXER_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.webp']
 IMAGE_FIXER_RENAMER_SUBDIR = '000-RENAMER'
+# Arquivo de status na raiz de IMAGE_FIXER_DIR: o nome muda conforme o estado
+# (ONLINE / OFFLINE / SEM CREDITOS...) para o usuario ver sem abrir nada.
+IMAGE_FIXER_STATUS_PREFIX = '_STATUS DO SISTEMA'
+IMAGE_FIXER_HEARTBEAT_SECONDS = int(os.getenv('IMAGE_FIXER_HEARTBEAT_SECONDS', '600'))
 
 # Thresholds
 INACTIVE_DAYS_THRESHOLD = 730  # 2 years
@@ -103,6 +112,7 @@ def validate_paths():
     """
     obrigatorios = {
         'BASE_DIR': BASE_DIR,
+        'ATIVOS_DIR': ATIVOS_DIR,
         'ZMODELOS_DIR': ZMODELOS_DIR,
         'MODELOS_DIR': MODELOS_DIR,
         'CONSULTAS_DIR': CONSULTAS_DIR,

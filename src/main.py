@@ -14,13 +14,13 @@ try:
     from src.utils.folder_checker import FolderChecker
     from src.utils.file_operations import FileOperations
     from src.config.settings import (
-        BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
+        BASE_DIR, ATIVOS_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
 except ModuleNotFoundError:
     # If running from within src directory
     from utils.folder_checker import FolderChecker
     from utils.file_operations import FileOperations
     from config.settings import (
-        BASE_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
+        BASE_DIR, ATIVOS_DIR, CONSULTAS_DIR, AUTOREMOVE_DIRS, validate_paths)
 
 # Custom formatter without INFO: __main__:
 class CustomFormatter(logging.Formatter):
@@ -43,16 +43,18 @@ def main():
     validate_paths()
 
     # Initialize our utility classes
-    folder_checker = FolderChecker(BASE_DIR)
-    file_ops = FileOperations(BASE_DIR)
+    folder_checker = FolderChecker(ATIVOS_DIR)
+    file_ops = FileOperations(ATIVOS_DIR)
 
     print("\n=== Auto-removing junk folders ===")
     import shutil
-    for dirname in AUTOREMOVE_DIRS:
-        target = BASE_DIR / dirname
-        if target.exists():
-            shutil.rmtree(target)
-            print(f"Removed: {dirname}")
+    # O OneDrive cria o lixo tanto na raiz quanto dentro da pasta dos ativos.
+    for raiz in (BASE_DIR, ATIVOS_DIR):
+        for dirname in AUTOREMOVE_DIRS:
+            target = raiz / dirname
+            if target.exists():
+                shutil.rmtree(target)
+                print(f"Removed: {target.relative_to(BASE_DIR)}")
 
     print("\n=== Checking Inactive Folders ===")
     inactive_folders = folder_checker.find_inactive_folders(CONSULTAS_DIR)
