@@ -116,7 +116,7 @@ journalctl --user -u pwa-audio-transcriber.service -f
 
 ## IMAGE-FIXER (listener persistente de documentos)
 
-Observa `BASE_DIR/IMAGE-FIXER (0000)/<job>/`. Cada subpasta é um job
+Observa `BASE_DIR/AA --- ATIVOS ESCRITORIO/IMAGE-FIXER (0000)/<job>/`. Cada subpasta é um job
 independente: o usuário solta fotos/PDFs e um arquivo `PROMPT` (ou
 `prompt.txt`/`prompt.md`) dizendo o que fazer. Depois de 5 minutos sem
 nenhuma mudança naquele job, o pipeline roda:
